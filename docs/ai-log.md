@@ -20,20 +20,21 @@ Kopieer voor elk nieuw item het blok "Template" hieronder.
 
 ## Template
 
-### JJJJ-MM-DD: korte titel
+## Joran Vanwesemael
 
-- **Tool:** welke assistent, welke modus (chat, inline, agent)
-- **Context:** waar werkte je aan? (bestand, klasse, PR)
-- **Vraag:** wat vroeg je, in een of twee zinnen
-- **Voorstel:** wat kreeg je terug, samengevat
-- **Beslissing:** overgenomen | aangepast | verworpen
-- **Waarom:** wat klopte er wel of niet, en hoe heb je dat gecontroleerd?
-- **Herformulering:** welke context ontbrak in je vraag? Hoe zou je ze nu stellen, en wat veranderde er aan het voorstel?
+- **Tool:** claude opus 5.5
+- **Context:** Refactoren van de PriceCalculator in de backend.
+- **Vraag:** Eerst hebben we gevraagd om onze backend te scannen op slechte design keuzes.
+- **Voorstel:** Claude gaf ons enkele voorstellen met een code fragment en een uitleg over waarom dit slecht is + waarom het voorstel een oplossing daarvoor zou zijn.
+- **Beslissing:** overgenomen
+- **Waarom:** De oorspronkelijke oplossing werkte. Het probleem is dat dit niet bestemt is voor uitbreidingen. Ook werden er nergens constanten vast gelegt. Nieuwe mensen die aan je project gezet worden, gebruiken mogelijk andere waardes.
+- **Herformulering:** Er ontbrak eigenlijk geen context. Als je de AI in je codebase laat redeneren heeft die eigenlijk de context die die nodig heeft.
 - **Link:** commit of PR
 
 ---
 
 ## Manuel Bormans
+
 - **Tool:** claude opus 5.5
 - **Context:** backend algemeen
 - **Vraag:** 'op dit moment word bij elke controller functie een try catch gebruikt, dit lijkt me extreem, maak een global exception handler die alle exceptions afvangt en een nette response teruggeeft'
