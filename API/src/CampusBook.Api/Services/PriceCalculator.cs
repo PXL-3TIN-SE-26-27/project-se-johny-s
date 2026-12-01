@@ -25,17 +25,21 @@ public class PriceCalculator
             throw new ArgumentException("Invalid period");
         }
 
-        if (user.UserRole == UserRole.Staff)
-        {
-            return 0;
-        }
+        decimal price;
 
-        decimal price = user.UserRole switch
+        switch (user.UserRole)
         {
-            UserRole.Student => CalculateStudentPrice(resource, hours, days),
-            _ => user.UserRole == UserRole.Association                ? CalculateAssociationPrice(resource, start, hours, days)
-                : throw new InvalidOperationException($"Unknown role {user.UserRole}")
-        };
+            case UserRole.Staff:
+                return 0;
+            case UserRole.Student:
+                price = CalculateStudentPrice(resource, hours, days);
+                break;
+            case UserRole.Association:
+                price = CalculateAssociationPrice(resource, start, hours, days);
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown role {user.UserRole}");
+        }
 
         price = ApplyWeekendSurcharge(price, end);
         price = ApplyInsurance(price, resource, insurance);
