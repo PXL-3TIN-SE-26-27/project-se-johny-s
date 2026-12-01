@@ -29,7 +29,7 @@ Kopieer voor elk nieuw item het blok "Template" hieronder.
 - **Beslissing:** overgenomen
 - **Waarom:** De oorspronkelijke oplossing werkte. Het probleem is dat dit niet bestemt is voor uitbreidingen. Ook werden er nergens constanten vast gelegt. Nieuwe mensen die aan je project gezet worden, gebruiken mogelijk andere waardes.
 - **Herformulering:** Er ontbrak eigenlijk geen context. Als je de AI in je codebase laat redeneren heeft die eigenlijk de context die die nodig heeft.
-- **Link:** commit of PR
+- **Link:** https://github.com/PXL-3TIN-SE-26-27/project-se-johny-s/commit/6dbbe2c412f451ce0e46b31a5ab78ccd2058bf21
 
 ---
 
