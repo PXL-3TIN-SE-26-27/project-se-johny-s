@@ -1,6 +1,7 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Middleware;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Pricing;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,6 +12,10 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddDbContext<CampusDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Campus") ?? "Data Source=campusbook.db"));
 
+builder.Services.AddSingleton<IResourcePricingStrategy, RoomPricingStrategy>();
+builder.Services.AddSingleton<IResourcePricingStrategy, LaptopPricingStrategy>();
+builder.Services.AddSingleton<IResourcePricingStrategy, CameraPricingStrategy>();
+builder.Services.AddSingleton<IResourcePricingStrategy, PrinterPricingStrategy>();
 builder.Services.AddSingleton<PriceCalculator>();
 builder.Services.AddScoped<IReservationRepository, ReservationRepository>();
 builder.Services.AddScoped<ReservationService>();
