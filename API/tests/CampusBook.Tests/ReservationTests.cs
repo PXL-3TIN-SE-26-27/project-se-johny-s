@@ -1,6 +1,7 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +51,73 @@ public class ReservationTests
         service.Cancel(reservation.Id);
 
         Assert.Equal(ReservationStatus.Cancelled, db.Reservations.Find(reservation.Id).Status);
+    }
+
+    // Alumnus (issue #17): Elif Yilmaz is gebruiker 8 in de seed data.
+
+    private static ReservationService CreateService(CampusDbContext db)
+    {
+        return new ReservationService(new ReservationRepository(db), new PriceCalculator());
+    }
+
+    private static CampusDbContext CreateDb(SqliteConnection connection)
+    {
+        var options = new DbContextOptionsBuilder<CampusDbContext>().UseSqlite(connection).Options;
+        var db = new CampusDbContext(options);
+        db.Database.EnsureCreated();
+        return db;
+    }
+
+    [Fact]
+    public void Alumnus_Example3_Camera_NoDeposit()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        using var db = CreateDb(connection);
+
+        var start = new DateTime(2030, 1, 8, 10, 0, 0);
+        var dto = CreateService(db).Create(new CreateReservationRequest
+        {
+            UserId = 8, ResourceId = 6, Start = start, End = start.AddHours(6)
+        });
+
+        Assert.Equal(0.00m, dto.Deposit);
+    }
+
+    [Fact]
+    public void Alumnus_Example5_Room_LongerThanFourHours_IsAllowed()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        using var db = CreateDb(connection);
+
+        var start = new DateTime(2030, 1, 8, 10, 0, 0);
+        var dto = CreateService(db).Create(new CreateReservationRequest
+        {
+            UserId = 8, ResourceId = 1, Start = start, End = start.AddHours(6)
+        });
+
+        Assert.Equal(ReservationStatus.Pending, dto.Status);
+    }
+
+    [Fact]
+    public void Alumnus_CanConfirm_WithoutPaying()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        using var db = CreateDb(connection);
+        var service = CreateService(db);
+
+        var start = new DateTime(2030, 1, 8, 10, 0, 0);
+        var dto = service.Create(new CreateReservationRequest
+        {
+            UserId = 8, ResourceId = 3, Start = start, End = start.AddHours(2)
+        });
+
+        var confirmed = service.Confirm(dto.Id);
+
+        Assert.Equal(ReservationStatus.Confirmed, confirmed.Status);
+        Assert.False(confirmed.Paid);
     }
 
     private class FakeMailer : SmtpMailer

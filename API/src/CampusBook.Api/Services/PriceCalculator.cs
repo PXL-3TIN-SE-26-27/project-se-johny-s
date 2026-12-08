@@ -37,6 +37,9 @@ public class PriceCalculator
             case UserRole.Association:
                 price = CalculateAssociationPrice(resource, start, hours, days);
                 break;
+            case UserRole.Alumnus:
+                price = CalculateStudentPrice(resource, hours, days) * 1.5m;
+                break;
             default:
                 throw new InvalidOperationException($"Unknown role {user.UserRole}");
         }
