@@ -15,7 +15,8 @@ public static class SeedData
             new User { Id = 4, Name = "Dirk Vermeulen", Email = "dirk.vermeulen@campusbook.local", UserRole = UserRole.Staff },
             new User { Id = 5, Name = "Sofie Claes", Email = "sofie.claes@campusbook.local", UserRole = UserRole.Staff },
             new User { Id = 6, Name = "Studentenkring Informatica", Email = "praesidium@kring.campusbook.local", UserRole = UserRole.Association },
-            new User { Id = 7, Name = "Fotoclub Diafragma", Email = "bestuur@diafragma.campusbook.local", UserRole = UserRole.Association }
+            new User { Id = 7, Name = "Fotoclub Diafragma", Email = "bestuur@diafragma.campusbook.local", UserRole = UserRole.Association },
+            new User { Id = 8, Name = "Elif Yilmaz", Email = "elif.yilmaz@alumni.campusbook.local", UserRole = UserRole.Alumnus }
         );
 
         mb.Entity<Resource>().HasData(
