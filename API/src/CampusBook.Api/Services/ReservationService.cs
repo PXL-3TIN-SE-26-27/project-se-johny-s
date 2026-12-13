@@ -420,23 +420,19 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
                 "Payment provider did not answer, try again");
         }
 
-        if (code == LegacyPayGateway.OK)
+        switch (code)
         {
-            reservation.Paid = true;
-            reservation.PaymentRef = gateway.LastTransactionId;
-        }
-        else if (code == LegacyPayGateway.DECLINED)
-        {
-            throw new InvalidOperationException("Payment declined");
-        }
-        else if (code == LegacyPayGateway.BAD_AMOUNT)
-        {
-            throw new ArgumentException("Invalid amount");
-        }
-        else
-        {
-            throw new InvalidOperationException(
-                "Payment failed: " + gateway.LastError);
+            case LegacyPayGateway.OK:
+                reservation.Paid = true;
+                reservation.PaymentRef = gateway.LastTransactionId;
+                break;
+            case LegacyPayGateway.DECLINED:
+                throw new InvalidOperationException("Payment declined");
+            case LegacyPayGateway.BAD_AMOUNT:
+                throw new ArgumentException("Invalid amount");
+            default:
+                throw new InvalidOperationException(
+                    "Payment failed: " + gateway.LastError);
         }
 
         repo.Update(reservation);
