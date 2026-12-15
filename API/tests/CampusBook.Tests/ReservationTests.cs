@@ -1,8 +1,8 @@
 using CampusBook.Api.Data;
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Abstractions;
 using Moq;
 
 namespace CampusBook.Tests;
@@ -10,6 +10,10 @@ namespace CampusBook.Tests;
 public class ReservationTests
 {
     private static readonly DateTime Tuesday10h = new(2030, 1, 8, 10, 0, 0);
+
+    private readonly Mock<IMailer> _mailer = new();
+    private readonly Mock<IAuditLogger> _auditLogger = new();
+    private readonly Mock<IPaymentGateway> _paymentGateway = new();
 
     private static Mock<IReservationRepository> RepoWith(User user, Resource resource, List<Reservation> existing = null)
     {
@@ -21,9 +25,43 @@ public class ReservationTests
         return repo;
     }
 
-    private static ReservationService CreateService(Mock<IReservationRepository> repo)
+    private ReservationService CreateService(Mock<IReservationRepository> repo)
     {
-        return new ReservationService(repo.Object, TestPricing.CreateCalculator());
+        return new ReservationService(
+            repo.Object,
+            TestPricing.CreateCalculator(),
+            _mailer.Object,
+            _auditLogger.Object,
+            _paymentGateway.Object);
+    }
+
+    private static Mock<IReservationRepository> RepoWithReservation(Reservation reservation, User user)
+    {
+        var repo = new Mock<IReservationRepository>();
+        repo.Setup(r => r.GetById(reservation.Id)).Returns(reservation);
+        repo.Setup(r => r.GetUser(user.Id)).Returns(user);
+        return repo;
+    }
+
+    private static Reservation PendingReservation(decimal price, decimal deposit = 0m)
+    {
+        return new Reservation
+        {
+            Id = 1,
+            UserId = 1,
+            ResourceId = 3,
+            Start = Tuesday10h,
+            End = Tuesday10h.AddHours(2),
+            Status = ReservationStatus.Pending,
+            Price = price,
+            Deposit = deposit,
+            CreatedAt = DateTime.Now
+        };
+    }
+
+    private static User Lotte()
+    {
+        return new User { Id = 1, Name = "Lotte Peeters", Email = "lotte.peeters@student.campusbook.local", UserRole = UserRole.Student };
     }
 
     private static CreateReservationRequest Request(User user, Resource resource, int hours)
@@ -45,36 +83,66 @@ public class ReservationTests
     }
 
     [Fact]
-    public void Mailer_Sends()
-    {
-        var mailer = new FakeMailer();
-        mailer.Send("lotte.peeters@student.campusbook.local", "Test", "Hello");
-        Assert.True(mailer.Sent);
-    }
-
-    [Fact]
     public void Cancel_PendingReservation_SetsStatus()
     {
-        var reservation = new Reservation
-        {
-            Id = 1,
-            UserId = 1,
-            ResourceId = 3,
-            Start = Tuesday10h,
-            End = Tuesday10h.AddHours(2),
-            Status = ReservationStatus.Pending,
-            Price = 8m,
-            CreatedAt = DateTime.Now
-        };
-        var repo = new Mock<IReservationRepository>();
-        repo.Setup(r => r.GetById(reservation.Id)).Returns(reservation);
-        repo.Setup(r => r.GetUser(1)).Returns(new User { Id = 1, Name = "Lotte Peeters", Email = "lotte.peeters@student.campusbook.local", UserRole = UserRole.Student });
+        var reservation = PendingReservation(8m);
+        var repo = RepoWithReservation(reservation, Lotte());
 
         CreateService(repo).Cancel(reservation.Id);
 
         Assert.Equal(ReservationStatus.Cancelled, reservation.Status);
         repo.Verify(r => r.Update(reservation), Times.Once);
         repo.Verify(r => r.SaveChanges(), Times.Once);
+        _mailer.Verify(m => m.Send(Lotte().Email, "CampusBook: reservation cancelled", It.IsAny<string>()), Times.Once);
+        _auditLogger.Verify(a => a.Log("CANCEL", reservation.Id, 1, It.IsAny<string>()), Times.Once);
+        _paymentGateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void Pay_Succeeds_ChargesPriceAndDeposit_AndStoresTransactionId()
+    {
+        var reservation = PendingReservation(8m, deposit: 50m);
+        var repo = RepoWithReservation(reservation, Lotte());
+        _paymentGateway
+            .Setup(p => p.Charge(58m, "R1"))
+            .Returns(new PaymentResult(PaymentStatus.Succeeded, "PL-TEST"));
+
+        var paid = CreateService(repo).Pay(reservation.Id);
+
+        Assert.True(paid.Paid);
+        Assert.Equal("PL-TEST", paid.PaymentRef);
+        repo.Verify(r => r.SaveChanges(), Times.Once);
+        _mailer.Verify(m => m.Send(Lotte().Email, "CampusBook: payment received", It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public void Pay_Declined_Throws_AndLeavesReservationUnpaid()
+    {
+        var reservation = PendingReservation(8m);
+        var repo = RepoWithReservation(reservation, Lotte());
+        _paymentGateway
+            .Setup(p => p.Charge(It.IsAny<decimal>(), It.IsAny<string>()))
+            .Returns(new PaymentResult(PaymentStatus.Declined, Error: "E101 limit exceeded"));
+
+        Assert.Throws<InvalidOperationException>(() => CreateService(repo).Pay(reservation.Id));
+
+        Assert.False(reservation.Paid);
+        repo.Verify(r => r.SaveChanges(), Times.Never);
+        _mailer.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void Pay_ProviderUnavailable_ThrowsRetryMessage()
+    {
+        var reservation = PendingReservation(8m);
+        var repo = RepoWithReservation(reservation, Lotte());
+        _paymentGateway
+            .Setup(p => p.Charge(It.IsAny<decimal>(), It.IsAny<string>()))
+            .Returns(new PaymentResult(PaymentStatus.Unavailable));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => CreateService(repo).Pay(reservation.Id));
+
+        Assert.Equal("Payment provider did not answer, try again", ex.Message);
     }
 
     [Fact]
@@ -145,19 +213,5 @@ public class ReservationTests
         Assert.Equal(ReservationStatus.Confirmed, confirmed.Status);
         Assert.False(confirmed.Paid);
         repo.Verify(r => r.SaveChanges(), Times.Once);
-    }
-
-    private class FakeMailer : SmtpMailer
-    {
-        public bool Sent;
-
-        public FakeMailer() : base("localhost")
-        {
-        }
-
-        public override void Send(string to, string subject, string body)
-        {
-            Sent = true;
-        }
     }
 }
