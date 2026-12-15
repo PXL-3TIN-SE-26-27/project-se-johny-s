@@ -51,7 +51,7 @@ We kiezen optie 3.
   infrastructuur implementeert dat.
 - `SmtpMailer` implementeert `IMailer`, `FileAuditLogger` implementeert
   `IAuditLogger`.
-- `PayLinkPaymentGateway` is een **adapter** rond `LegacyPayGateway`. Die
+- `LegacyPayGatewayWrapper` is een **adapter** rond `LegacyPayGateway`. Die
   vertaalt de resultaatcodes en `LastError` naar een `PaymentResult` met een
   `PaymentStatus`, rekent bedragen om naar centen en vangt de
   `TimeoutException` op als `PaymentStatus.Unavailable`. Omdat
@@ -66,7 +66,7 @@ Registraties in `Program.cs`:
 | --- | --- | --- |
 | `IMailer` → `SmtpMailer` | Singleton | Geen state; maakt per mail een `SmtpClient`. |
 | `IAuditLogger` → `FileAuditLogger` | Singleton | Geen state. |
-| `IPaymentGateway` → `PayLinkPaymentGateway` | Singleton | Geen gedeelde state; per aanroep een nieuwe `LegacyPayGateway`. |
+| `IPaymentGateway` → `LegacyPayGatewayWrapper` | Singleton | Geen gedeelde state; per aanroep een nieuwe `LegacyPayGateway`. |
 
 ## Gevolgen
 
@@ -89,5 +89,5 @@ Registraties in `Program.cs`:
 
 - [ADR 001: dependency injection](001-dependency-injection.md)
 - [IPaymentGateway.cs](../../API/src/CampusBook.Api/Services/Abstractions/IPaymentGateway.cs)
-- [PayLinkPaymentGateway.cs](../../API/src/CampusBook.Api/Infrastructure/PayLinkPaymentGateway.cs)
+- [LegacyPayGatewayWrapper.cs](../../API/src/CampusBook.Api/Infrastructure/LegacyPayGatewayWrapper.cs)
 - [Program.cs](../../API/src/CampusBook.Api/Program.cs)

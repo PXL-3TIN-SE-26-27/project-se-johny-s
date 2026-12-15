@@ -7,7 +7,7 @@ namespace CampusBook.Api.Infrastructure;
 /// Adapter around the vendor-supplied <see cref="LegacyPayGateway"/>, which we may not modify.
 /// Hides its integer result codes, LastError state, string amounts in cents and timeout exception.
 /// </summary>
-public class PayLinkPaymentGateway(string merchantId) : IPaymentGateway
+public class LegacyPayGatewayWrapper(string merchantId) : IPaymentGateway
 {
     private readonly string _merchantId = merchantId;
 

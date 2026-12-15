@@ -21,7 +21,7 @@ builder.Services.AddScoped<IReservationRepository, ReservationRepository>();
 // External systems (mail, audit log, payment provider)
 builder.Services.AddSingleton<IMailer>(_ => new SmtpMailer("smtp.campus.local"));
 builder.Services.AddSingleton<IAuditLogger, FileAuditLogger>();
-builder.Services.AddSingleton<IPaymentGateway>(_ => new PayLinkPaymentGateway(AppConfig.Instance.MerchantId));
+builder.Services.AddSingleton<IPaymentGateway>(_ => new LegacyPayGatewayWrapper(AppConfig.Instance.MerchantId));
 
 builder.Services.AddSingleton<IResourcePricingStrategy, RoomPricingStrategy>();
 builder.Services.AddSingleton<IResourcePricingStrategy, LaptopPricingStrategy>();
