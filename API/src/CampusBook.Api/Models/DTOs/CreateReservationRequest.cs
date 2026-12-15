@@ -29,16 +29,9 @@ public class CreateReservationRequest : IValidatableObject
             yield break;
         }
 
-        if (Start < DateTime.Now.AddMinutes(-5))
-        {
-            yield return new ValidationResult(
-                "Start is in the past",
-                [nameof(Start)]);
-        }
-
     }
 
-    public void Validate(int maxHours)
+    public void Validate(int maxHours, DateTime now)
     {
         var validationResults = new List<ValidationResult>();
         if (!Validator.TryValidateObject(
@@ -48,6 +41,11 @@ public class CreateReservationRequest : IValidatableObject
                 validateAllProperties: true))
         {
             throw new ArgumentException(validationResults[0].ErrorMessage);
+        }
+
+        if (Start < now.AddMinutes(-5))
+        {
+            throw new ArgumentException("Start is in the past");
         }
 
         if ((End - Start).TotalHours > maxHours)

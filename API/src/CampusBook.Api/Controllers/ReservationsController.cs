@@ -11,68 +11,70 @@ namespace CampusBook.Api.Controllers;
 [ApiController]
 [Route("api/reservations")]
 public class ReservationsController(
-    ReservationService reservationService,
+    ReservationBookingService bookingService,
+    ReservationLifecycleService lifecycleService,
+    ReservationQueryService queryService,
     ExportService exportService) : ControllerBase
 {
     [HttpGet]
     public IActionResult GetForUser([FromQuery] int userId)
     {
         if (userId <= 0) return BadRequest("userId is required");
-        return Ok(reservationService.GetForUser(userId));
+        return Ok(queryService.GetForUser(userId));
     }
 
     [HttpGet("overdue")]
     public IActionResult Overdue()
     {
-        return Ok(reservationService.GetOverdue());
+        return Ok(queryService.GetOverdue());
     }
 
     [HttpPost]
     public IActionResult Create([FromBody] CreateReservationRequest request)
     {
-        var dto = reservationService.Create(request);
+        var dto = bookingService.Create(request);
         return Ok(dto);
     }
 
     [HttpPost("{id}/confirm")]
     public IActionResult Confirm(int id)
     {
-        var r = reservationService.Confirm(id);
+        var r = lifecycleService.Confirm(id);
         return Ok(new { r.Id, r.Status });
     }
 
     [HttpPost("{id}/checkout")]
     public IActionResult CheckOut(int id)
     {
-        var r = reservationService.CheckOut(id);
+        var r = lifecycleService.CheckOut(id);
         return Ok(new { r.Id, r.Status });
     }
 
     [HttpPost("{id}/return")]
     public IActionResult Return(int id)
     {
-        var r = reservationService.Return(id);
+        var r = lifecycleService.Return(id);
         return Ok(new { r.Id, r.Status, r.Price });
     }
 
     [HttpPost("{id}/cancel")]
     public IActionResult Cancel(int id)
     {
-        var r = reservationService.Cancel(id);
+        var r = lifecycleService.Cancel(id);
         return Ok(new { r.Id, r.Status });
     }
 
     [HttpPost("{id}/pay")]
     public IActionResult Pay(int id)
     {
-        var r = reservationService.Pay(id);
+        var r = lifecycleService.Pay(id);
         return Ok(new { r.Id, r.Status, r.Paid, r.PaymentRef });
     }
 
     [HttpPost("reminders")]
     public IActionResult Reminders()
     {
-        var count = reservationService.SendReminders();
+        var count = queryService.SendReminders();
         return Ok(new { sent = count });
     }
 

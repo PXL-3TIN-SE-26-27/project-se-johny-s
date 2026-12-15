@@ -1,75 +1,20 @@
 using System.Globalization;
 using CampusBook.Api.Data;
 using CampusBook.Api.Models;
-using CampusBook.Api.Models.DTOs;
-using CampusBook.Api.Models.Mappers;
-using CampusBook.Api.Options;
 using CampusBook.Api.Services.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services.Reservations;
 
-public class ReservationService(
+public class ReservationLifecycleService(
     IReservationRepository repo,
     PriceCalculator calc,
     ReservationValidator validator,
-    ReservationPricingService pricingService,
     ReservationNotificationService notificationService,
     ReservationPaymentService paymentService,
     IAuditLogger auditLogger,
-    IOptions<ReservationOptions> options)
+    TimeProvider timeProvider)
 {
-    private readonly ReservationOptions _reservationOptions = options.Value;
-
-    public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
-    {
-        var dayStart = date.Date;
-        var dayEnd = dayStart.AddDays(1);
-
-        var resources = repo.GetAllResources();
-        var reservations = repo.GetByDateRange(dayStart, dayEnd)
-            .Where(r => r.Status != ReservationStatus.Cancelled && r.Status != ReservationStatus.Returned)
-            .ToList();
-
-        return resources
-            .Select(resource => ReservationMapper.ToAvailabilityDto(
-                resource,
-                reservations.Where(r => r.ResourceId == resource.Id),
-                dayStart,
-                dayEnd))
-            .ToList();
-    }
-
-    public ReservationDto Create(CreateReservationRequest request)
-    {
-        if (request == null)
-            throw new ArgumentException("Request is required");
-
-        request.Validate(_reservationOptions.MaxHours);
-
-        var user = repo.GetUser(request.UserId);
-
-        var resource = repo.GetResource(request.ResourceId);
-
-        validator.ValidateCreation(request, user, resource);
-
-        var reservation = ReservationMapper.ToEntity(request);
-        reservation.UserId = user.Id;
-        reservation.Status = ReservationStatus.Pending;
-        reservation.CreatedAt = DateTime.Now;
-
-        resource.Reserve(reservation);
-        pricingService.ApplyPricing(reservation, resource, user);
-
-        repo.Add(reservation);
-        repo.SaveChanges();
-
-        notificationService.SendReservationReceived(reservation, user, resource);
-        auditLogger.Log(
-            "CREATE", reservation.Id, user.Id, resource.Name);
-
-        return ReservationMapper.ToDto(reservation, resource);
-    }
+    private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
     public Reservation Confirm(int id)
     {
@@ -102,7 +47,7 @@ public class ReservationService(
     public Reservation CheckOut(int id)
     {
         var reservation = repo.GetById(id);
-        var now = DateTime.Now;
+        var now = Now;
 
         validator.ValidateCheckout(reservation, now);
 
@@ -132,7 +77,7 @@ public class ReservationService(
         }
 
         reservation.Status = ReservationStatus.Returned;
-        reservation.ReturnedAt = DateTime.Now;
+        reservation.ReturnedAt = Now;
 
         var allowedReturnTime = reservation.ExtendedReturn
             ? reservation.End.AddHours(12)
@@ -199,7 +144,7 @@ public class ReservationService(
         }
 
         reservation.Status = ReservationStatus.Cancelled;
-        reservation.CancelledAt = DateTime.Now;
+        reservation.CancelledAt = Now;
 
         if (fee > 0)
         {
@@ -253,53 +198,5 @@ public class ReservationService(
             "PAY", reservation.Id, user.Id, reservation.PaymentRef);
 
         return reservation;
-    }
-
-    public List<ReservationDto> GetForUser(int userId)
-    {
-        return repo.GetByUser(userId)
-            .Select(r => ToDto(r, r.Resource))
-            .ToList();
-    }
-
-    public List<ReservationDto> GetOverdue()
-    {
-        return repo.GetOverdue(DateTime.Now)
-            .Select(r => ToDto(r, r.Resource))
-            .ToList();
-    }
-
-    public int SendReminders()
-    {
-        var tomorrow = DateTime.Today.AddDays(1);
-
-        var reservations = repo.GetByDateRange(tomorrow, tomorrow.AddDays(1))
-            .Where(r =>
-                r.Status == ReservationStatus.Confirmed &&
-                r.Start >= tomorrow)
-            .ToList();
-
-        int count = 0;
-
-        foreach (var reservation in reservations)
-        {
-            var user = repo.GetUser(reservation.UserId);
-            var resource = repo.GetResource(reservation.ResourceId);
-
-            notificationService.SendReservationReminder(
-                reservation, user, resource);
-
-            count++;
-        }
-
-        auditLogger.Log(
-            "REMINDERS", 0, 0, count.ToString());
-
-        return count;
-    }
-
-    private ReservationDto ToDto(Reservation reservation, Resource resource)
-    {
-        return ReservationMapper.ToDto(reservation, resource);
     }
 }

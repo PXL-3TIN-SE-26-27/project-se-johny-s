@@ -5,12 +5,18 @@ using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services;
 
-public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies, IOptions<PricingOptions> options)
+public class PriceCalculator(
+    IEnumerable<IResourcePricingStrategy> strategies,
+    IOptions<PricingOptions> options,
+    TimeProvider timeProvider)
 {
     private readonly Dictionary<ResourceTypes, IResourcePricingStrategy> _strategies =
         strategies.ToDictionary(strategy => strategy.Type);
 
     private readonly PricingOptions _options = options.Value;
+
+    // Reservation and campaign times are stored as local time, so compare against the local clock.
+    private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
     public decimal Calculate(
         Resource resource,
@@ -155,7 +161,7 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies, I
     private decimal ApplyCampaignDiscount(decimal price)
     {
         if (_options.CampaignDiscount > 0 &&
-            DateTime.Now < _options.CampaignEndsAt)
+            Now < _options.CampaignEndsAt)
         {
             price -= price * _options.CampaignDiscount;
         }
@@ -167,7 +173,7 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies, I
     public decimal CancellationFee(Reservation reservation)
     {
         if (reservation.Status == ReservationStatus.Confirmed &&
-            reservation.Start - DateTime.Now < TimeSpan.FromHours(24))
+            reservation.Start - Now < TimeSpan.FromHours(24))
         {
             return Math.Round(reservation.Price * 0.5m, 2);
         }

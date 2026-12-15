@@ -28,6 +28,9 @@ builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
+// Clock. Inject TimeProvider instead of calling DateTime.Now, so tests can control the time.
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Database
 builder.Services.AddDbContext<CampusDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Campus") ?? "Data Source=campusbook.db"));
@@ -44,7 +47,9 @@ builder.Services.AddSingleton<IResourcePricingStrategy, CameraPricingStrategy>()
 builder.Services.AddSingleton<IResourcePricingStrategy, PrinterPricingStrategy>();
 // Application services
 builder.Services.AddSingleton<PriceCalculator>();
-builder.Services.AddScoped<ReservationService>();
+builder.Services.AddScoped<ReservationBookingService>();
+builder.Services.AddScoped<ReservationLifecycleService>();
+builder.Services.AddScoped<ReservationQueryService>();
 builder.Services.AddScoped<ReservationValidator>();
 builder.Services.AddScoped<ReservationPricingService>();
 builder.Services.AddScoped<ReservationNotificationService>();

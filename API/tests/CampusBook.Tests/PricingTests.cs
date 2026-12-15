@@ -5,10 +5,11 @@ namespace CampusBook.Tests;
 
 public class PricingTests
 {
+    // Runs until 2030-01-01; the default test clock (2029-12-01) is inside the campaign.
     private static readonly PricingOptions CampaignOf10Percent = new()
     {
         CampaignDiscount = 0.10m,
-        CampaignEndsAt = DateTime.MaxValue
+        CampaignEndsAt = new DateTime(2030, 1, 1)
     };
 
     private static User Student()
@@ -93,16 +94,33 @@ public class PricingTests
     [Fact]
     public void CampaignDiscount_NotApplied_AfterCampaignEnded()
     {
-        var calc = TestPricing.CreateCalculator(new PricingOptions
-        {
-            CampaignDiscount = 0.10m,
-            CampaignEndsAt = DateTime.Now.AddDays(-1)
-        });
+        var dayAfterCampaign = TestClock.At(new DateTime(2030, 1, 2, 9, 0, 0));
+        var calc = TestPricing.CreateCalculator(CampaignOf10Percent, dayAfterCampaign);
         var start = new DateTime(2030, 1, 8, 10, 0, 0);
 
         var price = calc.Calculate(Laptop(), Student(), start, start.AddHours(2), false, false, false, false, false);
 
         Assert.Equal(8.00m, price);
+    }
+
+    [Fact]
+    public void CancellationFee_ConfirmedWithin24Hours_IsHalfThePrice()
+    {
+        var start = new DateTime(2030, 1, 8, 10, 0, 0);
+        var calc = TestPricing.CreateCalculator(timeProvider: TestClock.At(start.AddHours(-23)));
+        var reservation = new Reservation { Start = start, Status = ReservationStatus.Confirmed, Price = 30m };
+
+        Assert.Equal(15.00m, calc.CancellationFee(reservation));
+    }
+
+    [Fact]
+    public void CancellationFee_ConfirmedMoreThan24HoursAhead_IsFree()
+    {
+        var start = new DateTime(2030, 1, 8, 10, 0, 0);
+        var calc = TestPricing.CreateCalculator(timeProvider: TestClock.At(start.AddHours(-25)));
+        var reservation = new Reservation { Start = start, Status = ReservationStatus.Confirmed, Price = 30m };
+
+        Assert.Equal(0m, calc.CancellationFee(reservation));
     }
 
     [Fact]
