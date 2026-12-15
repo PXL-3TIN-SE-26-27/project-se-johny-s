@@ -1,4 +1,4 @@
-ADR 001: Database-aanroepen centraliseren via services en repositories
+# ADR 003: Database-aanroepen centraliseren via services en repositories
 
 Datum: 17 november 2026
 
