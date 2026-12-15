@@ -28,23 +28,9 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
             throw new ArgumentException("Invalid period");
         }
 
-        decimal price;
-
-        switch (user.UserRole)
+        if (user.UserRole == UserRole.Staff)
         {
-            case UserRole.Staff:
-                return 0;
-            case UserRole.Student:
-                price = CalculateStudentPrice(resource, hours, days);
-                break;
-            case UserRole.Association:
-                price = CalculateAssociationPrice(resource, start, hours, days);
-                break;
-            case UserRole.Alumnus:
-                price = CalculateStudentPrice(resource, hours, days) * 1.5m;
-                break;
-            default:
-                throw new InvalidOperationException($"Unknown role {user.UserRole}");
+            return 0;
         }
 
         decimal price = user.UserRole switch
