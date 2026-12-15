@@ -1,10 +1,13 @@
 using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Services.Pricing;
 
 namespace CampusBook.Api.Services;
 
-public class PriceCalculator
+public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
 {
+    private readonly Dictionary<ResourceTypes, IResourcePricingStrategy> _strategies =
+        strategies.ToDictionary(strategy => strategy.Type);
 
     public decimal Calculate(
         Resource resource,
@@ -41,6 +44,13 @@ public class PriceCalculator
                 throw new InvalidOperationException($"Unknown role {user.UserRole}");
         }
 
+        decimal price = user.UserRole switch
+        {
+            UserRole.Student => GetStrategy(resource.Type).StudentPrice(resource, hours, days),
+            UserRole.Association => GetStrategy(resource.Type).AssociationPrice(resource, start, hours, days),
+            _ => throw new InvalidOperationException($"Unknown role {user.UserRole}")
+        };
+
         price = ApplyWeekendSurcharge(price, end);
         price = ApplyInsurance(price, resource, insurance);
         price = ApplyDelivery(price, resource, delivery, insurance);
@@ -51,60 +61,11 @@ public class PriceCalculator
         return Math.Round(price, 2);
     }
 
-    private decimal CalculateStudentPrice(Resource resource, decimal hours, decimal days)
+    private IResourcePricingStrategy GetStrategy(ResourceTypes type)
     {
-        return resource.Type switch
-        {
-            ResourceTypes.Laptop => CalculateHourlyOrDailyPrice(resource, hours, days, 24),
-            ResourceTypes.Camera => CalculateHourlyOrDailyPrice(resource, hours, days, 8),
-            ResourceTypes.Printer => hours * resource.HourlyRate + 2.50m,
-            ResourceTypes.Room => hours * resource.HourlyRate,
-            _ => throw new InvalidOperationException($"Unknown resource type {resource.Type}")
-        };
-    }
-
-    private decimal CalculateAssociationPrice(
-        Resource resource,
-        DateTime start,
-        decimal hours,
-        decimal days)
-    {
-        return resource.Type switch
-        {
-            ResourceTypes.Room => CalculateAssociationRoomPrice(resource, start, days),
-            ResourceTypes.Laptop or ResourceTypes.Camera => days * resource.DayRate,
-            ResourceTypes.Printer => hours * resource.HourlyRate + 2.50m,
-            _ => throw new InvalidOperationException($"Unknown resource type {resource.Type}")
-        };
-    }
-
-    private decimal CalculateHourlyOrDailyPrice(
-        Resource resource,
-        decimal hours,
-        decimal days,
-        decimal dailyRateThreshold)
-    {
-        decimal price = hours * resource.HourlyRate;
-
-        if (hours > dailyRateThreshold)
-        {
-            price = Math.Min(price, days * resource.DayRate);
-        }
-
-        return price;
-    }
-
-    private decimal CalculateAssociationRoomPrice(
-        Resource resource,
-        DateTime start,
-        decimal days)
-    {
-        decimal price = days * resource.DayRate;
-
-        bool isWeekday = start.DayOfWeek is not DayOfWeek.Saturday
-            and not DayOfWeek.Sunday;
-
-        return isWeekday ? price * 0.8m : price;
+        return _strategies.TryGetValue(type, out var strategy)
+            ? strategy
+            : throw new InvalidOperationException($"Unknown resource type {type}");
     }
 
     private decimal ApplyWeekendSurcharge(decimal price, DateTime end)
