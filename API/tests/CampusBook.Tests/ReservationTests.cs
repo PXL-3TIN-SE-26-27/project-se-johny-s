@@ -1,8 +1,10 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
+using CampusBook.Api.Options;
 using CampusBook.Api.Services;
 using CampusBook.Api.Services.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace CampusBook.Tests;
@@ -14,6 +16,7 @@ public class ReservationTests
     private readonly Mock<IMailer> _mailer = new();
     private readonly Mock<IAuditLogger> _auditLogger = new();
     private readonly Mock<IPaymentGateway> _paymentGateway = new();
+    private ReservationOptions _reservationOptions = new();
 
     private static Mock<IReservationRepository> RepoWith(User user, Resource resource, List<Reservation> existing = null)
     {
@@ -32,7 +35,8 @@ public class ReservationTests
             TestPricing.CreateCalculator(),
             _mailer.Object,
             _auditLogger.Object,
-            _paymentGateway.Object);
+            _paymentGateway.Object,
+            Options.Create(_reservationOptions));
     }
 
     private static Mock<IReservationRepository> RepoWithReservation(Reservation reservation, User user)
@@ -80,6 +84,19 @@ public class ReservationTests
     {
         var r = new Reservation();
         Assert.NotNull(r);
+    }
+
+    [Fact]
+    public void Create_LongerThanMaxHoursFromOptions_Throws()
+    {
+        _reservationOptions = new ReservationOptions { MaxHours = 2 };
+        var laptop = new Resource { Id = 3, Name = "Laptop L-01", Type = ResourceTypes.Laptop, Location = "Uitleenbalie", HourlyRate = 4m, DayRate = 25m };
+        var repo = RepoWith(Lotte(), laptop);
+
+        var ex = Assert.Throws<ArgumentException>(() => CreateService(repo).Create(Request(Lotte(), laptop, hours: 3)));
+
+        Assert.Equal("Reservation too long, max 2 hours", ex.Message);
+        repo.Verify(r => r.Add(It.IsAny<Reservation>()), Times.Never);
     }
 
     [Fact]

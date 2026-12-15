@@ -36,6 +36,15 @@ Kopieer voor elk nieuw item het blok "Template" hieronder.
 ## Manuel Bormans
 
 - **Tool:** claude opus 5.5
+- **Context:** De bedrijfsparameters werden gelezen via `AppConfig.Instance`, een statische singleton die overal rechtstreeks gebruikt werd en fouten in het configbestand stil negeerde.
+- **Vraag:** 'replace AppConfig with the options pattern'
+- **Voorstel:** `AppConfig` vervangen door het options pattern (`IOptions<T>`) met een klasse per onderwerp (`Mail`, `Audit`, `Payment`, `Pricing`, `Reservations`), `campus.config.json` opdelen in secties, validatie bij het opstarten en overrides via omgevingsvariabelen. De prijstests krijgen hun eigen options in plaats van de gedeelde `lock` en `ResetCampaignConfig()`.
+- **Beslissing:** overgenomen
+- **Waarom:** Elke klasse toont nu in haar constructor welke instellingen ze nodig heeft, de tests delen geen state meer, en een ongeldige waarde laat de API meteen falen bij het opstarten in plaats van stil verkeerde prijzen te berekenen. Claude heeft dat ook nagekeken door de API te starten met een override en met een ongeldige waarde.
+- **Herformulering:** /
+- **Link:** branch `refactor/options-pattern`, ADR 009
+
+- **Tool:** claude opus 5.5
 - **Context:** `ReservationService` maakte `SmtpMailer`, `FileAuditLogger` en `LegacyPayGateway` zelf aan met `new`.
 - **Vraag:** 'our scope will be smtp, audit and the legacypaygateway, turn them into interfaces'
 - **Voorstel:** `IMailer`, `IAuditLogger` en `IPaymentGateway` in `Services/Abstractions`, een adapter rond de (niet aan te passen) `LegacyPayGateway`, injectie via DI en tests voor `Pay`.

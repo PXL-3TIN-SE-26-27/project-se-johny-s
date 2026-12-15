@@ -1,10 +1,11 @@
 using System.Globalization;
 using CampusBook.Api.Data;
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Models.Mappers;
+using CampusBook.Api.Options;
 using CampusBook.Api.Services.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services;
 
@@ -13,8 +14,11 @@ public class ReservationService(
     PriceCalculator calc,
     IMailer mailer,
     IAuditLogger auditLogger,
-    IPaymentGateway paymentGateway)
+    IPaymentGateway paymentGateway,
+    IOptions<ReservationOptions> options)
 {
+    private readonly ReservationOptions _options = options.Value;
+
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
         var dayStart = date.Date;
@@ -45,9 +49,9 @@ public class ReservationService(
         if (req.Start < DateTime.Now.AddMinutes(-5))
             throw new ArgumentException("Start is in the past");
 
-        if ((req.End - req.Start).TotalHours > AppConfig.Instance.MaxHours)
+        if ((req.End - req.Start).TotalHours > _options.MaxHours)
             throw new ArgumentException(
-                "Reservation too long, max " + AppConfig.Instance.MaxHours + " hours");
+                "Reservation too long, max " + _options.MaxHours + " hours");
 
         var user = repo.GetUser(req.UserId)
             ?? throw new KeyNotFoundException("User " + req.UserId + " not found");
