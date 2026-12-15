@@ -25,7 +25,7 @@ public class PricingTests
         {
             ResetCampaignConfig();
 
-            var calc = new PriceCalculator();
+            var calc = TestPricing.CreateCalculator();
             var start = new DateTime(2030, 1, 8, 10, 0, 0);
 
             var price = calc.Calculate(Laptop(), Student(), start, start.AddHours(2), false, false, false, false, false);
@@ -41,7 +41,7 @@ public class PricingTests
         {
             ResetCampaignConfig();
 
-            var calc = new PriceCalculator();
+            var calc = TestPricing.CreateCalculator();
             var start = new DateTime(2030, 1, 12, 10, 0, 0); // Saturday
 
             var price = calc.Calculate(Laptop(), Student(), start, start.AddHours(2), false, false, false, false, false);
@@ -63,7 +63,7 @@ public class PricingTests
             {
                 config.CurrentCampaignDiscount = 0.10m;
                 config.CampaignEndsAt = DateTime.Now.AddDays(1);
-                var calc = new PriceCalculator();
+                var calc = TestPricing.CreateCalculator();
                 var start = new DateTime(2030, 1, 8, 10, 0, 0);
 
                 var price = calc.Calculate(Laptop(), Student(), start, start.AddHours(2), false, false, false, false, false);
