@@ -1,9 +1,11 @@
 using System.Globalization;
 using CampusBook.Api.Data;
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Models.Mappers;
+using CampusBook.Api.Options;
+using CampusBook.Api.Services.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services.Reservations;
 
@@ -13,8 +15,12 @@ public class ReservationService(
     ReservationValidator validator,
     ReservationPricingService pricingService,
     ReservationNotificationService notificationService,
-    ReservationPaymentService paymentService)
+    ReservationPaymentService paymentService,
+    IAuditLogger auditLogger,
+    IOptions<ReservationOptions> options)
 {
+    private readonly ReservationOptions _reservationOptions = options.Value;
+
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
         var dayStart = date.Date;
@@ -39,7 +45,7 @@ public class ReservationService(
         if (request == null)
             throw new ArgumentException("Request is required");
 
-        request.Validate();
+        request.Validate(_reservationOptions.MaxHours);
 
         var user = repo.GetUser(request.UserId);
 
@@ -59,7 +65,7 @@ public class ReservationService(
         repo.SaveChanges();
 
         notificationService.SendReservationReceived(reservation, user, resource);
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "CREATE", reservation.Id, user.Id, resource.Name);
 
         return ReservationMapper.ToDto(reservation, resource);
@@ -110,7 +116,7 @@ public class ReservationService(
         notificationService.SendReservationPickedUp(
             reservation, user, reservation.Resource);
 
-        new FileAuditLogger().Log("CHECKOUT", reservation.Id, user.Id);
+        auditLogger.Log("CHECKOUT", reservation.Id, user.Id);
 
         return reservation;
     }
@@ -162,7 +168,7 @@ public class ReservationService(
         notificationService.SendReservationReturned(
             reservation, user, reservation.Resource);
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "RETURN", reservation.Id, user.Id, reservation.Notes);
 
         return reservation;
@@ -207,7 +213,7 @@ public class ReservationService(
         var user = repo.GetUser(reservation.UserId);
         notificationService.SendReservationCancelled(reservation, user, fee);
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "CANCEL",
             reservation.Id,
             user.Id,
@@ -243,7 +249,7 @@ public class ReservationService(
         var user = repo.GetUser(reservation.UserId);
         notificationService.SendPaymentReceived(reservation, user, total);
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "PAY", reservation.Id, user.Id, reservation.PaymentRef);
 
         return reservation;
@@ -280,19 +286,13 @@ public class ReservationService(
             var user = repo.GetUser(reservation.UserId);
             var resource = repo.GetResource(reservation.ResourceId);
 
-            var mailer = new SmtpMailer("smtp.campus.local");
-
-            mailer.Send(
-                user.Email,
-                "CampusBook: reminder",
-                "Tomorrow at " + reservation.Start.ToString("HH:mm") +
-                " you can pick up " + resource.Name +
-                " at " + resource.Location + ".");
+            notificationService.SendReservationReminder(
+                reservation, user, resource);
 
             count++;
         }
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "REMINDERS", 0, 0, count.ToString());
 
         return count;

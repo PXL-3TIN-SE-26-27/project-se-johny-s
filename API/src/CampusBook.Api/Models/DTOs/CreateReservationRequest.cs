@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using CampusBook.Api.Infrastructure;
 
 namespace CampusBook.Api.Models.DTOs;
 
@@ -37,16 +36,9 @@ public class CreateReservationRequest : IValidatableObject
                 [nameof(Start)]);
         }
 
-        var maxHours = AppConfig.Instance.MaxHours;
-        if ((End - Start).TotalHours > maxHours)
-        {
-            yield return new ValidationResult(
-                "Reservation too long, max " + maxHours + " hours",
-                [nameof(End)]);
-        }
     }
 
-    public void Validate()
+    public void Validate(int maxHours)
     {
         var validationResults = new List<ValidationResult>();
         if (!Validator.TryValidateObject(
@@ -56,6 +48,12 @@ public class CreateReservationRequest : IValidatableObject
                 validateAllProperties: true))
         {
             throw new ArgumentException(validationResults[0].ErrorMessage);
+        }
+
+        if ((End - Start).TotalHours > maxHours)
+        {
+            throw new ArgumentException(
+                "Reservation too long, max " + maxHours + " hours");
         }
     }
 }

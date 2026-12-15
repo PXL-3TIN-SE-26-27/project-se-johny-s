@@ -1,17 +1,15 @@
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Services.Abstractions;
 
 namespace CampusBook.Api.Services.Reservations;
 
-public class ReservationNotificationService
+public class ReservationNotificationService(IMailer mailer)
 {
     public void SendReservationReceived(
         Reservation reservation,
         User user,
         Resource resource)
     {
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: reservation received",
@@ -34,7 +32,6 @@ public class ReservationNotificationService
             ? reservation.End.AddHours(12)
             : reservation.End;
 
-        var mailer = new SmtpMailer("smtp.campus.local");
         mailer.Send(
             user.Email,
             "CampusBook: " + resource.Name + " picked up",
@@ -46,8 +43,6 @@ public class ReservationNotificationService
         User user,
         Resource resource)
     {
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: thanks for returning " + resource.Name,
@@ -62,8 +57,6 @@ public class ReservationNotificationService
         User user,
         decimal cancellationFee)
     {
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: reservation cancelled",
@@ -78,12 +71,23 @@ public class ReservationNotificationService
         User user,
         decimal amount)
     {
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: payment received",
             "We received EUR " + amount + " for reservation #" +
             reservation.Id + ". Reference: " + reservation.PaymentRef);
+    }
+
+    public void SendReservationReminder(
+        Reservation reservation,
+        User user,
+        Resource resource)
+    {
+        mailer.Send(
+            user.Email,
+            "CampusBook: reminder",
+            "Tomorrow at " + reservation.Start.ToString("HH:mm") +
+            " you can pick up " + resource.Name +
+            " at " + resource.Location + ".");
     }
 }

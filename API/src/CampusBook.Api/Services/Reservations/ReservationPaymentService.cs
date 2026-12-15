@@ -1,40 +1,24 @@
-using System.Globalization;
-using CampusBook.Api.Infrastructure;
+using CampusBook.Api.Services.Abstractions;
 
 namespace CampusBook.Api.Services.Reservations;
 
-public class ReservationPaymentService
+public class ReservationPaymentService(IPaymentGateway paymentGateway)
 {
     public string Charge(int reservationId, decimal amount)
     {
-        var gateway = new LegacyPayGateway();
-        int code;
+        var payment = paymentGateway.Charge(amount, "R" + reservationId);
 
-        try
+        return payment.Status switch
         {
-            code = gateway.Charge(
-                AppConfig.Instance.MerchantId,
-                ToCents(amount),
-                "R" + reservationId);
-        }
-        catch (TimeoutException)
-        {
-            throw new InvalidOperationException(
-                "Payment provider did not answer, try again");
-        }
-
-        switch (code)
-        {
-            case LegacyPayGateway.OK:
-                return gateway.LastTransactionId;
-            case LegacyPayGateway.DECLINED:
-                throw new InvalidOperationException("Payment declined");
-            case LegacyPayGateway.BAD_AMOUNT:
-                throw new ArgumentException("Invalid amount");
-            default:
+            PaymentStatus.Succeeded => payment.TransactionId,
+            PaymentStatus.Unavailable => throw new InvalidOperationException(
+                "Payment provider did not answer, try again"),
+            PaymentStatus.Declined => throw new InvalidOperationException("Payment declined"),
+            PaymentStatus.InvalidAmount => throw new ArgumentException("Invalid amount"),
+            _ =>
                 throw new InvalidOperationException(
-                    "Payment failed: " + gateway.LastError);
-        }
+                    "Payment failed: " + payment.Error)
+        };
     }
 
     public bool TryRefund(
@@ -42,24 +26,15 @@ public class ReservationPaymentService
         decimal amount,
         out string error)
     {
-        var gateway = new LegacyPayGateway();
-        var code = gateway.Refund(
-            AppConfig.Instance.MerchantId,
-            paymentReference,
-            ToCents(amount));
+        var refund = paymentGateway.Refund(paymentReference, amount);
 
-        if (code == LegacyPayGateway.OK)
+        if (refund.Succeeded)
         {
             error = null;
             return true;
         }
 
-        error = gateway.LastError;
+        error = refund.Error;
         return false;
-    }
-
-    private static string ToCents(decimal amount)
-    {
-        return ((int)(amount * 100)).ToString(CultureInfo.InvariantCulture);
     }
 }

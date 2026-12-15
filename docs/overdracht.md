@@ -211,7 +211,7 @@ bestaat, `409` als de actie niet mag in de huidige toestand.
 | Waar | Wat |
 | --- | --- |
 | `appsettings.json` | Connection string naar de SQLite-database |
-| `campus.config.json` | Bedrijfsparameters: weekendtoeslag, maximale duur, campagne, afzender en bestemmeling van mails, merchant-id voor PayLink |
+| `campus.config.json` | Bedrijfsparameters per sectie (`Mail`, `Audit`, `Payment`, `Pricing`, `Reservations`): weekendtoeslag, maximale duur, campagne, afzender en bestemmeling van mails, merchant-id voor PayLink. Te overschrijven met omgevingsvariabelen, bv. `Pricing__WeekendSurcharge=0.30`. Ongeldige waarden laten de API niet opstarten (zie ADR 009). |
 | `Frontend/.env.*` | Adres van de API, ingelezen tijdens het bouwen |
 
 ## Bekende eigenaardigheden

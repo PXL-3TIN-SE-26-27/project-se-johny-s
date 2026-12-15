@@ -36,6 +36,33 @@ Kopieer voor elk nieuw item het blok "Template" hieronder.
 ## Manuel Bormans
 
 - **Tool:** claude opus 5.5
+- **Context:** De bedrijfsparameters werden gelezen via `AppConfig.Instance`, een statische singleton die overal rechtstreeks gebruikt werd en fouten in het configbestand stil negeerde.
+- **Vraag:** 'replace AppConfig with the options pattern'
+- **Voorstel:** `AppConfig` vervangen door het options pattern (`IOptions<T>`) met een klasse per onderwerp (`Mail`, `Audit`, `Payment`, `Pricing`, `Reservations`), `campus.config.json` opdelen in secties, validatie bij het opstarten en overrides via omgevingsvariabelen. De prijstests krijgen hun eigen options in plaats van de gedeelde `lock` en `ResetCampaignConfig()`.
+- **Beslissing:** overgenomen
+- **Waarom:** Elke klasse toont nu in haar constructor welke instellingen ze nodig heeft, de tests delen geen state meer, en een ongeldige waarde laat de API meteen falen bij het opstarten in plaats van stil verkeerde prijzen te berekenen. Claude heeft dat ook nagekeken door de API te starten met een override en met een ongeldige waarde.
+- **Herformulering:** /
+- **Link:** branch `refactor/options-pattern`, ADR 009
+
+- **Tool:** claude opus 5.5
+- **Context:** `ReservationService` maakte `SmtpMailer`, `FileAuditLogger` en `LegacyPayGateway` zelf aan met `new`.
+- **Vraag:** 'our scope will be smtp, audit and the legacypaygateway, turn them into interfaces'
+- **Voorstel:** `IMailer`, `IAuditLogger` en `IPaymentGateway` in `Services/Abstractions`, een adapter rond de (niet aan te passen) `LegacyPayGateway`, injectie via DI en tests voor `Pay`.
+- **Beslissing:** deels overgenomen
+- **Waarom:** De interfaces maken de service testbaar en houden de PayLink-details op één plaats. Na de merge van dev (overstap naar Moq) heb ik de zelfgeschreven fakes van Claude laten vervangen door Moq-mocks, zodat alle tests dezelfde stijl volgen. De adapter heb ik zelf hernoemd van `PayLinkPaymentGateway` naar `LegacyPayGatewayWrapper`, omdat dat duidelijker zegt wat hij doet.
+- **Herformulering:** /
+- **Link:** branch `refactor/external-service-interfaces`, ADR 008
+
+- **Tool:** claude opus 5.5
+- **Context:** backend algemeen, nagaan wat beter kan volgens clean architecture
+- **Vraag:** 'check the backend, based on clean code architecture check if anything here can be optimized'
+- **Voorstel:** Een review met 10 punten, onder meer: `ReservationService` doet te veel, services maken hun afhankelijkheden zelf aan, `IReservationRepository` is te breed, magic numbers en een paar bugs (bv. een teruggebrachte reservatie kan nog geannuleerd worden).
+- **Beslissing:** deels overgenomen
+- **Waarom:** We pakken eerst de afhankelijkheden aan (interfaces), omdat de andere punten (de service opsplitsen, regels naar het domein verplaatsen) daarna veel makkelijker en testbaar worden. De rest staat nog open.
+- **Herformulering:** /
+- **Link:** zie item hierboven
+
+- **Tool:** claude opus 5.5
 - **Context:** backend algemeen
 - **Vraag:** 'op dit moment word bij elke controller functie een try catch gebruikt, dit lijkt me extreem, maak een global exception handler die alle exceptions afvangt en een nette response teruggeeft'
 - **Voorstel:** alle try catch blocks zijn verwijderd en er is een global exception handler toegevoegd die alle exceptions afvangt en een nette response teruggeeft
