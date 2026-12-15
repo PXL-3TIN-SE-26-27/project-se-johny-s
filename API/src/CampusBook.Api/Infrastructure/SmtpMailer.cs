@@ -1,8 +1,9 @@
 using System.Net.Mail;
+using CampusBook.Api.Services.Abstractions;
 
 namespace CampusBook.Api.Infrastructure;
 
-public class SmtpMailer
+public class SmtpMailer : IMailer
 {
     private readonly string _host;
 
@@ -11,7 +12,7 @@ public class SmtpMailer
         _host = host;
     }
 
-    public virtual void Send(string to, string subject, string body)
+    public void Send(string to, string subject, string body)
     {
         try
         {

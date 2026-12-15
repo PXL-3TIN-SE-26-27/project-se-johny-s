@@ -1,6 +1,8 @@
+using CampusBook.Api.Services.Abstractions;
+
 namespace CampusBook.Api.Infrastructure;
 
-public class FileAuditLogger
+public class FileAuditLogger : IAuditLogger
 {
     public void Log(string action, int reservationId, int userId, string extra = "")
     {

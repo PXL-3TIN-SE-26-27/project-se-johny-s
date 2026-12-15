@@ -1,6 +1,8 @@
 using CampusBook.Api.Data;
+using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Middleware;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Abstractions;
 using CampusBook.Api.Services.Pricing;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +17,11 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddDbContext<CampusDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Campus") ?? "Data Source=campusbook.db"));
 builder.Services.AddScoped<IReservationRepository, ReservationRepository>();
+
+// External systems (mail, audit log, payment provider)
+builder.Services.AddSingleton<IMailer>(_ => new SmtpMailer("smtp.campus.local"));
+builder.Services.AddSingleton<IAuditLogger, FileAuditLogger>();
+builder.Services.AddSingleton<IPaymentGateway>(_ => new PayLinkPaymentGateway(AppConfig.Instance.MerchantId));
 
 builder.Services.AddSingleton<IResourcePricingStrategy, RoomPricingStrategy>();
 builder.Services.AddSingleton<IResourcePricingStrategy, LaptopPricingStrategy>();

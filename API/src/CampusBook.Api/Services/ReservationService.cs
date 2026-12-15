@@ -4,10 +4,16 @@ using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Models.Mappers;
+using CampusBook.Api.Services.Abstractions;
 
 namespace CampusBook.Api.Services;
 
-public class ReservationService(IReservationRepository repo, PriceCalculator calc)
+public class ReservationService(
+    IReservationRepository repo,
+    PriceCalculator calc,
+    IMailer mailer,
+    IAuditLogger auditLogger,
+    IPaymentGateway paymentGateway)
 {
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
@@ -107,8 +113,6 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
         repo.Add(reservation);
         repo.SaveChanges();
 
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: reservation received",
@@ -121,7 +125,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
                 : "") +
             "\n\nCampusBook");
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "CREATE", reservation.Id, user.Id, resource.Name);
 
         return ToDto(reservation, resource);
@@ -213,8 +217,6 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
         var user = repo.GetUser(reservation.UserId);
 
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: " + reservation.Resource.Name + " picked up",
@@ -223,7 +225,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
                 ? reservation.End.AddHours(12)
                 : reservation.End).ToString("dd/MM/yyyy HH:mm") + ".");
 
-        new FileAuditLogger().Log("CHECKOUT", reservation.Id, user.Id);
+        auditLogger.Log("CHECKOUT", reservation.Id, user.Id);
 
         return reservation;
     }
@@ -259,20 +261,12 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
         if (reservation.Deposit > 0 && reservation.Paid)
         {
-            var gateway = new LegacyPayGateway();
+            var refund = paymentGateway.Refund(reservation.PaymentRef, reservation.Deposit);
 
-            var amount = ((int)(reservation.Deposit * 100))
-                .ToString(CultureInfo.InvariantCulture);
-
-            var code = gateway.Refund(
-                AppConfig.Instance.MerchantId,
-                reservation.PaymentRef,
-                amount);
-
-            if (code != LegacyPayGateway.OK)
+            if (!refund.Succeeded)
             {
                 reservation.Notes = (reservation.Notes ?? "") +
-                    " [deposit refund failed: " + gateway.LastError + "]";
+                    " [deposit refund failed: " + refund.Error + "]";
             }
         }
 
@@ -280,8 +274,6 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
         repo.SaveChanges();
 
         var user = repo.GetUser(reservation.UserId);
-
-        var mailer = new SmtpMailer("smtp.campus.local");
 
         mailer.Send(
             user.Email,
@@ -291,7 +283,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
                 ? " Your deposit will be refunded."
                 : ""));
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "RETURN", reservation.Id, user.Id, reservation.Notes);
 
         return reservation;
@@ -320,20 +312,12 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
             if (refund > 0)
             {
-                var gateway = new LegacyPayGateway();
+                var result = paymentGateway.Refund(reservation.PaymentRef, refund);
 
-                var cents = ((int)(refund * 100))
-                    .ToString(CultureInfo.InvariantCulture);
-
-                var code = gateway.Refund(
-                    AppConfig.Instance.MerchantId,
-                    reservation.PaymentRef,
-                    cents);
-
-                if (code != LegacyPayGateway.OK)
+                if (!result.Succeeded)
                 {
                     throw new InvalidOperationException(
-                        "Refund failed: " + gateway.LastError);
+                        "Refund failed: " + result.Error);
                 }
             }
         }
@@ -352,15 +336,13 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
         var user = repo.GetUser(reservation.UserId);
 
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: reservation cancelled",
             "Your reservation #" + reservation.Id + " has been cancelled." +
             (fee > 0 ? " A fee of EUR " + fee + " was charged." : ""));
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "CANCEL",
             reservation.Id,
             user.Id,
@@ -400,39 +382,24 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
             return reservation;
         }
 
-        var gateway = new LegacyPayGateway();
+        var payment = paymentGateway.Charge(total, "R" + reservation.Id);
 
-        var cents = ((int)(total * 100))
-            .ToString(CultureInfo.InvariantCulture);
-
-        int code;
-
-        try
+        switch (payment.Status)
         {
-            code = gateway.Charge(
-                AppConfig.Instance.MerchantId,
-                cents,
-                "R" + reservation.Id);
-        }
-        catch (TimeoutException)
-        {
-            throw new InvalidOperationException(
-                "Payment provider did not answer, try again");
-        }
-
-        switch (code)
-        {
-            case LegacyPayGateway.OK:
+            case PaymentStatus.Succeeded:
                 reservation.Paid = true;
-                reservation.PaymentRef = gateway.LastTransactionId;
+                reservation.PaymentRef = payment.TransactionId;
                 break;
-            case LegacyPayGateway.DECLINED:
+            case PaymentStatus.Unavailable:
+                throw new InvalidOperationException(
+                    "Payment provider did not answer, try again");
+            case PaymentStatus.Declined:
                 throw new InvalidOperationException("Payment declined");
-            case LegacyPayGateway.BAD_AMOUNT:
+            case PaymentStatus.InvalidAmount:
                 throw new ArgumentException("Invalid amount");
             default:
                 throw new InvalidOperationException(
-                    "Payment failed: " + gateway.LastError);
+                    "Payment failed: " + payment.Error);
         }
 
         repo.Update(reservation);
@@ -440,15 +407,13 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
         var user = repo.GetUser(reservation.UserId);
 
-        var mailer = new SmtpMailer("smtp.campus.local");
-
         mailer.Send(
             user.Email,
             "CampusBook: payment received",
             "We received EUR " + total + " for reservation #" +
             reservation.Id + ". Reference: " + reservation.PaymentRef);
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "PAY", reservation.Id, user.Id, reservation.PaymentRef);
 
         return reservation;
@@ -485,8 +450,6 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
             var user = repo.GetUser(reservation.UserId);
             var resource = repo.GetResource(reservation.ResourceId);
 
-            var mailer = new SmtpMailer("smtp.campus.local");
-
             mailer.Send(
                 user.Email,
                 "CampusBook: reminder",
@@ -497,7 +460,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
             count++;
         }
 
-        new FileAuditLogger().Log(
+        auditLogger.Log(
             "REMINDERS", 0, 0, count.ToString());
 
         return count;
