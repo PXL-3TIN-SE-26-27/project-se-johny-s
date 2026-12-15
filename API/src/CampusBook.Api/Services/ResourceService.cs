@@ -7,6 +7,6 @@ public class ResourceService(IReservationRepository repository)
 {
     public Resource GetById(int id)
     {
-        return repository.GetResource(id);
+        return repository.FindResource(id);
     }
 }

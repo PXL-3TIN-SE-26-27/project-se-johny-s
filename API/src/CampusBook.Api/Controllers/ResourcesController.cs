@@ -1,5 +1,6 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Reservations;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CampusBook.Api.Controllers;

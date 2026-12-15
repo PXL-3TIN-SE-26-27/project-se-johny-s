@@ -7,7 +7,9 @@ public class ReservationRepository(CampusDbContext db) : IReservationRepository
 {
     public Reservation GetById(int id)
     {
-        return db.Reservations.Include(r => r.Resource).Include(r => r.User).FirstOrDefault(r => r.Id == id);
+        return db.Reservations.Include(r => r.Resource).Include(r => r.User)
+            .FirstOrDefault(r => r.Id == id)
+            ?? throw new KeyNotFoundException("Reservation " + id + " not found");
     }
 
     public List<Reservation> GetByUser(int userId)
@@ -96,10 +98,17 @@ public class ReservationRepository(CampusDbContext db) : IReservationRepository
 
     public User GetUser(int id)
     {
-        return db.Users.Find(id);
+        return db.Users.Find(id)
+            ?? throw new KeyNotFoundException("User " + id + " not found");
     }
 
     public Resource GetResource(int id)
+    {
+        return FindResource(id)
+            ?? throw new KeyNotFoundException("Resource " + id + " not found");
+    }
+
+    public Resource FindResource(int id)
     {
         return db.Resources.Find(id);
     }

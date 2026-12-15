@@ -5,9 +5,14 @@ using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Models.Mappers;
 
-namespace CampusBook.Api.Services;
+namespace CampusBook.Api.Services.Reservations;
 
-public class ReservationService(IReservationRepository repo, PriceCalculator calc)
+public class ReservationService(
+    IReservationRepository repo,
+    PriceCalculator calc,
+    ReservationCreationValidator creationValidator,
+    ReservationPricingService pricingService,
+    ReservationNotificationService notificationService)
 {
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
@@ -28,125 +33,40 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
             .ToList();
     }
 
-    public ReservationDto Create(CreateReservationRequest req)
+    public ReservationDto Create(CreateReservationRequest request)
     {
-        if (req == null)
+        if (request == null)
             throw new ArgumentException("Request is required");
 
-        if (req.End <= req.Start)
-            throw new ArgumentException("End must be after start");
+        request.Validate();
 
-        if (req.Start < DateTime.Now.AddMinutes(-5))
-            throw new ArgumentException("Start is in the past");
+        var user = repo.GetUser(request.UserId);
 
-        if ((req.End - req.Start).TotalHours > AppConfig.Instance.MaxHours)
-            throw new ArgumentException(
-                "Reservation too long, max " + AppConfig.Instance.MaxHours + " hours");
+        var resource = repo.GetResource(request.ResourceId);
 
-        var user = repo.GetUser(req.UserId)
-            ?? throw new KeyNotFoundException("User " + req.UserId + " not found");
+        creationValidator.Validate(request, user, resource);
 
-        var resource = repo.GetResource(req.ResourceId)
-            ?? throw new KeyNotFoundException("Resource " + req.ResourceId + " not found");
-
-        if (user.UserRole == UserRole.Student &&
-            resource.Type == ResourceTypes.Room &&
-            (req.End - req.Start).TotalHours > 4)
-        {
-            throw new ArgumentException(
-                "Students can book a room for at most 4 hours");
-        }
-
-        if (req.Delivery && !resource.CanBeDelivered())
-        {
-            throw new ArgumentException("This resource cannot be delivered");
-        }
-
-        if (repo.HasOverlap(resource.Id, req.Start, req.End))
-        {
-            throw new InvalidOperationException(
-                "Resource is already booked in this period");
-        }
-
-        if (user.UserRole == UserRole.Student)
-        {
-            var openReservations = repo.GetByUser(user.Id)
-                .Count(r =>
-                    r.Status == ReservationStatus.Pending ||
-                    r.Status == ReservationStatus.Confirmed ||
-                    r.Status == ReservationStatus.CheckedOut);
-
-            if (openReservations >= 3)
-            {
-                throw new InvalidOperationException(
-                    "Students can have at most 3 open reservations");
-            }
-        }
-
-        var reservation = ReservationMapper.ToEntity(req);
-
+        var reservation = ReservationMapper.ToEntity(request);
         reservation.UserId = user.Id;
         reservation.Status = ReservationStatus.Pending;
         reservation.CreatedAt = DateTime.Now;
 
         resource.Reserve(reservation);
-
-        reservation.Price = calc.Calculate(
-            resource,
-            user,
-            reservation.Start,
-            reservation.End,
-            reservation.Insurance,
-            reservation.Delivery,
-            reservation.Technician,
-            reservation.Cleaning,
-            reservation.ExtendedReturn);
-
-        reservation.Deposit = CalculateDeposit(user, resource, reservation);
+        pricingService.ApplyPricing(reservation, resource, user);
 
         repo.Add(reservation);
         repo.SaveChanges();
 
-        var mailer = new SmtpMailer("smtp.campus.local");
-
-        mailer.Send(
-            user.Email,
-            "CampusBook: reservation received",
-            "Hi " + user.Name + ",\n\nWe received your reservation #" +
-            reservation.Id + " for " + resource.Name +
-            " on " + reservation.Start.ToString("dd/MM/yyyy HH:mm") +
-            ".\nPrice: EUR " + reservation.Price +
-            (reservation.Deposit > 0
-                ? "\nDeposit: EUR " + reservation.Deposit
-                : "") +
-            "\n\nCampusBook");
-
+        notificationService.SendReservationReceived(reservation, user, resource);
         new FileAuditLogger().Log(
             "CREATE", reservation.Id, user.Id, resource.Name);
 
-        return ToDto(reservation, resource);
-    }
-
-    private decimal CalculateDeposit(
-        User user,
-        Resource resource,
-        Reservation reservation)
-    {
-        if (user.UserRole != UserRole.Student)
-            return 0m;
-
-        return resource.Type switch
-        {
-            ResourceTypes.Camera => 150m,
-            ResourceTypes.Laptop when reservation.Delivery => 50m,
-            _ => 0m
-        };
+        return ReservationMapper.ToDto(reservation, resource);
     }
 
     public Reservation Confirm(int id)
     {
-        var reservation = repo.GetById(id)
-            ?? throw new KeyNotFoundException("Reservation " + id + " not found");
+        var reservation = repo.GetById(id);
 
         if (reservation.Status != ReservationStatus.Pending)
         {
@@ -174,8 +94,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
     public Reservation CheckOut(int id)
     {
-        var reservation = repo.GetById(id)
-            ?? throw new KeyNotFoundException("Reservation " + id + " not found");
+        var reservation = repo.GetById(id);
 
         if (reservation.Status == ReservationStatus.Pending)
         {
@@ -230,8 +149,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
     public Reservation Return(int id)
     {
-        var reservation = repo.GetById(id)
-            ?? throw new KeyNotFoundException("Reservation " + id + " not found");
+        var reservation = repo.GetById(id);
 
         if (reservation.Status != ReservationStatus.CheckedOut)
         {
@@ -299,8 +217,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
     public Reservation Cancel(int id)
     {
-        var reservation = repo.GetById(id)
-            ?? throw new KeyNotFoundException("Reservation " + id + " not found");
+        var reservation = repo.GetById(id);
 
         if (reservation.Status == ReservationStatus.Cancelled)
         {
@@ -371,9 +288,7 @@ public class ReservationService(IReservationRepository repo, PriceCalculator cal
 
     public Reservation Pay(int reservationID)
     {
-        var reservation = repo.GetById(reservationID)
-            ?? throw new KeyNotFoundException(
-                "Reservation " + reservationID + " not found");
+        var reservation = repo.GetById(reservationID);
 
         if (reservation.Paid)
         {

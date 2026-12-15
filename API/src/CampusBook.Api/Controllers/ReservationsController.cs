@@ -2,13 +2,17 @@ using System.Text;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Reservations;
+
 using Microsoft.AspNetCore.Mvc;
 
 namespace CampusBook.Api.Controllers;
 
 [ApiController]
 [Route("api/reservations")]
-public class ReservationsController(ReservationService reservationService, ExportService exportService) : ControllerBase
+public class ReservationsController(
+    ReservationService reservationService,
+    ExportService exportService) : ControllerBase
 {
     [HttpGet]
     public IActionResult GetForUser([FromQuery] int userId)
@@ -26,11 +30,6 @@ public class ReservationsController(ReservationService reservationService, Expor
     [HttpPost]
     public IActionResult Create([FromBody] CreateReservationRequest request)
     {
-        if (request == null) return BadRequest("No data");
-        if (request.UserId <= 0) return BadRequest("UserId is required");
-        if (request.ResourceId <= 0) return BadRequest("ResourceId is required");
-        if (request.End <= request.Start) return BadRequest("End must be after start");
-
         var dto = reservationService.Create(request);
         return Ok(dto);
     }
