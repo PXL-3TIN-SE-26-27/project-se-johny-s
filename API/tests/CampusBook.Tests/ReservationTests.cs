@@ -1,6 +1,7 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -52,9 +53,9 @@ public class ReservationTests
         Assert.Equal(ReservationStatus.Cancelled, db.Reservations.Find(reservation.Id).Status);
     }
 
-private static ReservationService CreateService(CampusDbContext db)
+    private static ReservationService CreateService(CampusDbContext db)
     {
-        return new ReservationService(new ReservationRepository(db), new PriceCalculator());
+        return new ReservationService(new ReservationRepository(db), TestPricing.CreateCalculator());
     }
 
     private static CampusDbContext CreateDb(SqliteConnection connection)

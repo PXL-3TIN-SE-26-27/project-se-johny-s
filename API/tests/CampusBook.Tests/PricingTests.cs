@@ -101,7 +101,7 @@ public class PricingTests
         private static decimal AlumnusPrice(Resource resource, DateTime start, DateTime end, bool insurance = false)
         {
             ResetCampaignConfig();
-            return new PriceCalculator().Calculate(resource, Alumnus(), start, end, insurance, false, false, false, false);
+            return TestPricing.CreateCalculator().Calculate(resource, Alumnus(), start, end, insurance, false, false, false, false);
         }
 
         [Fact]
@@ -190,7 +190,7 @@ public class PricingTests
                     config.CampaignEndsAt = DateTime.Now.AddDays(1);
                     var start = new DateTime(2030, 1, 8, 10, 0, 0);
 
-                    var price = new PriceCalculator().Calculate(Laptop(), Alumnus(), start, start.AddHours(2), false, false, false, false, false);
+                    var price = TestPricing.CreateCalculator().Calculate(Laptop(), Alumnus(), start, start.AddHours(2), false, false, false, false, false);
 
                     Assert.Equal(10.80m, price);
                 }
