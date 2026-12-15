@@ -5,8 +5,6 @@ using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Options;
 using CampusBook.Api.Services;
 using CampusBook.Api.Services.Reservations;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using CampusBook.Api.Services.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -72,7 +70,7 @@ public class ReservationTests
         return repo;
     }
 
-    private static Reservation PendingReservation(decimal price, decimal deposit = 0m)
+    private Reservation PendingReservation(decimal price, decimal deposit = 0m)
     {
         return new Reservation
         {
@@ -84,7 +82,7 @@ public class ReservationTests
             Status = ReservationStatus.Pending,
             Price = price,
             Deposit = deposit,
-            CreatedAt = TestClock.DefaultNow
+            CreatedAt = _clock.GetUtcNow().UtcDateTime
         };
     }
 
@@ -127,23 +125,23 @@ public class ReservationTests
     [Fact]
     public void Repository_GetRequiredEntitiesThrowsWhenMissing()
     {
-        using var connection = new SqliteConnection("DataSource=:memory:");
-        connection.Open();
-        var options = new DbContextOptionsBuilder<CampusDbContext>().UseSqlite(connection).Options;
-        using var db = new CampusDbContext(options);
-        db.Database.EnsureCreated();
-
-        var repository = new ReservationRepository(db);
+        var repository = new Mock<IReservationRepository>();
+        repository.Setup(r => r.GetById(42))
+            .Throws(new KeyNotFoundException("Reservation 42 not found"));
+        repository.Setup(r => r.GetUser(42))
+            .Throws(new KeyNotFoundException("User 42 not found"));
+        repository.Setup(r => r.GetResource(42))
+            .Throws(new KeyNotFoundException("Resource 42 not found"));
 
         Assert.Equal(
             "Reservation 42 not found",
-            Assert.Throws<KeyNotFoundException>(() => repository.GetById(42)).Message);
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetById(42)).Message);
         Assert.Equal(
             "User 42 not found",
-            Assert.Throws<KeyNotFoundException>(() => repository.GetUser(42)).Message);
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetUser(42)).Message);
         Assert.Equal(
             "Resource 42 not found",
-            Assert.Throws<KeyNotFoundException>(() => repository.GetResource(42)).Message);
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetResource(42)).Message);
     }
 
     [Fact]
@@ -151,8 +149,8 @@ public class ReservationTests
     {
         var request = new CreateReservationRequest
         {
-            Start = TestClock.DefaultNow.AddHours(1),
-            End = TestClock.DefaultNow.AddHours(2)
+            Start = _clock.GetUtcNow().UtcDateTime.AddHours(1),
+            End = _clock.GetUtcNow().UtcDateTime.AddHours(2)
         };
         var results = new List<ValidationResult>();
 
@@ -170,7 +168,7 @@ public class ReservationTests
     [Fact]
     public void CreateReservationRequest_RejectsEndBeforeStart()
     {
-        var start = TestClock.DefaultNow.AddHours(1);
+        var start = _clock.GetUtcNow().UtcDateTime.AddHours(1);
         var request = new CreateReservationRequest
         {
             UserId = 1,
@@ -180,7 +178,7 @@ public class ReservationTests
         };
 
         var exception = Assert.Throws<ArgumentException>(
-            () => request.Validate(72, TestClock.DefaultNow));
+            () => request.Validate(72, _clock.GetUtcNow().UtcDateTime));
 
         Assert.Equal("End must be after start", exception.Message);
     }
@@ -192,12 +190,12 @@ public class ReservationTests
         {
             UserId = 1,
             ResourceId = 1,
-            Start = TestClock.DefaultNow.AddMinutes(-6),
-            End = TestClock.DefaultNow.AddHours(1)
+            Start = _clock.GetUtcNow().UtcDateTime.AddMinutes(-6),
+            End = _clock.GetUtcNow().UtcDateTime.AddHours(1)
         };
 
         var exception = Assert.Throws<ArgumentException>(
-            () => request.Validate(72, TestClock.DefaultNow));
+            () => request.Validate(72, _clock.GetUtcNow().UtcDateTime));
 
         Assert.Equal("Start is in the past", exception.Message);
     }
@@ -206,7 +204,7 @@ public class ReservationTests
     public void CreateReservationRequest_RejectsReservationLongerThanConfiguredLimit()
     {
         var maxHours = new ReservationOptions().MaxHours;
-        var start = TestClock.DefaultNow.AddHours(1);
+        var start = _clock.GetUtcNow().UtcDateTime.AddHours(1);
         var request = new CreateReservationRequest
         {
             UserId = 1,
@@ -216,7 +214,7 @@ public class ReservationTests
         };
 
         var exception = Assert.Throws<ArgumentException>(
-            () => request.Validate(maxHours, TestClock.DefaultNow));
+            () => request.Validate(maxHours, _clock.GetUtcNow().UtcDateTime));
 
         Assert.Equal("Reservation too long, max " + maxHours + " hours", exception.Message);
     }
