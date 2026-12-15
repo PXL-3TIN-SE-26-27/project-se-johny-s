@@ -36,6 +36,7 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
         decimal price = user.UserRole switch
         {
             UserRole.Student => GetStrategy(resource.Type).StudentPrice(resource, hours, days),
+            UserRole.Alumnus => GetStrategy(resource.Type).AlumnusPrice(resource, hours, days),
             UserRole.Association => GetStrategy(resource.Type).AssociationPrice(resource, start, hours, days),
             _ => throw new InvalidOperationException($"Unknown role {user.UserRole}")
         };
