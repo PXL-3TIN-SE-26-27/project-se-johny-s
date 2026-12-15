@@ -10,9 +10,10 @@ namespace CampusBook.Api.Services.Reservations;
 public class ReservationService(
     IReservationRepository repo,
     PriceCalculator calc,
-    ReservationCreationValidator creationValidator,
+    ReservationValidator validator,
     ReservationPricingService pricingService,
-    ReservationNotificationService notificationService)
+    ReservationNotificationService notificationService,
+    ReservationPaymentService paymentService)
 {
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
@@ -44,7 +45,7 @@ public class ReservationService(
 
         var resource = repo.GetResource(request.ResourceId);
 
-        creationValidator.Validate(request, user, resource);
+        validator.ValidateCreation(request, user, resource);
 
         var reservation = ReservationMapper.ToEntity(request);
         reservation.UserId = user.Id;
@@ -95,52 +96,19 @@ public class ReservationService(
     public Reservation CheckOut(int id)
     {
         var reservation = repo.GetById(id);
+        var now = DateTime.Now;
 
-        if (reservation.Status == ReservationStatus.Pending)
-        {
-            throw new InvalidOperationException(
-                "Reservation is not confirmed yet");
-        }
-
-        if (reservation.Status != ReservationStatus.Confirmed)
-        {
-            throw new InvalidOperationException(
-                "Cannot check out a reservation with status " + reservation.Status);
-        }
-
-        if (DateTime.Now < reservation.Start.AddMinutes(-30))
-        {
-            throw new InvalidOperationException(
-                "Too early, check out is possible 30 minutes before start");
-        }
-
-        if (DateTime.Now > reservation.End)
-        {
-            throw new InvalidOperationException("Reservation period is over");
-        }
-
-        if (reservation.Deposit > 0 && !reservation.Paid)
-        {
-            throw new InvalidOperationException("Deposit not paid");
-        }
+        validator.ValidateCheckout(reservation, now);
 
         reservation.Status = ReservationStatus.CheckedOut;
-        reservation.CheckedOutAt = DateTime.Now;
+        reservation.CheckedOutAt = now;
 
         repo.Update(reservation);
         repo.SaveChanges();
 
         var user = repo.GetUser(reservation.UserId);
-
-        var mailer = new SmtpMailer("smtp.campus.local");
-
-        mailer.Send(
-            user.Email,
-            "CampusBook: " + reservation.Resource.Name + " picked up",
-            "Please return it before " +
-            (reservation.ExtendedReturn
-                ? reservation.End.AddHours(12)
-                : reservation.End).ToString("dd/MM/yyyy HH:mm") + ".");
+        notificationService.SendReservationPickedUp(
+            reservation, user, reservation.Resource);
 
         new FileAuditLogger().Log("CHECKOUT", reservation.Id, user.Id);
 
@@ -177,20 +145,13 @@ public class ReservationService(
 
         if (reservation.Deposit > 0 && reservation.Paid)
         {
-            var gateway = new LegacyPayGateway();
-
-            var amount = ((int)(reservation.Deposit * 100))
-                .ToString(CultureInfo.InvariantCulture);
-
-            var code = gateway.Refund(
-                AppConfig.Instance.MerchantId,
-                reservation.PaymentRef,
-                amount);
-
-            if (code != LegacyPayGateway.OK)
+            if (!paymentService.TryRefund(
+                    reservation.PaymentRef,
+                    reservation.Deposit,
+                    out var error))
             {
                 reservation.Notes = (reservation.Notes ?? "") +
-                    " [deposit refund failed: " + gateway.LastError + "]";
+                    " [deposit refund failed: " + error + "]";
             }
         }
 
@@ -198,16 +159,8 @@ public class ReservationService(
         repo.SaveChanges();
 
         var user = repo.GetUser(reservation.UserId);
-
-        var mailer = new SmtpMailer("smtp.campus.local");
-
-        mailer.Send(
-            user.Email,
-            "CampusBook: thanks for returning " + reservation.Resource.Name,
-            "Your reservation #" + reservation.Id + " is closed." +
-            (reservation.Deposit > 0
-                ? " Your deposit will be refunded."
-                : ""));
+        notificationService.SendReservationReturned(
+            reservation, user, reservation.Resource);
 
         new FileAuditLogger().Log(
             "RETURN", reservation.Id, user.Id, reservation.Notes);
@@ -218,16 +171,7 @@ public class ReservationService(
     public Reservation Cancel(int id)
     {
         var reservation = repo.GetById(id);
-
-        if (reservation.Status == ReservationStatus.Cancelled)
-        {
-            throw new InvalidOperationException("Reservation is already cancelled");
-        }
-
-        if (reservation.Status == ReservationStatus.CheckedOut)
-        {
-            throw new InvalidOperationException("Item is checked out, return it first");
-        }
+        validator.ValidateCancellation(reservation);
 
         var fee = calc.CancellationFee(reservation);
 
@@ -237,20 +181,13 @@ public class ReservationService(
 
             if (refund > 0)
             {
-                var gateway = new LegacyPayGateway();
-
-                var cents = ((int)(refund * 100))
-                    .ToString(CultureInfo.InvariantCulture);
-
-                var code = gateway.Refund(
-                    AppConfig.Instance.MerchantId,
-                    reservation.PaymentRef,
-                    cents);
-
-                if (code != LegacyPayGateway.OK)
+                if (!paymentService.TryRefund(
+                        reservation.PaymentRef,
+                        refund,
+                        out var error))
                 {
                     throw new InvalidOperationException(
-                        "Refund failed: " + gateway.LastError);
+                        "Refund failed: " + error);
                 }
             }
         }
@@ -268,14 +205,7 @@ public class ReservationService(
         repo.SaveChanges();
 
         var user = repo.GetUser(reservation.UserId);
-
-        var mailer = new SmtpMailer("smtp.campus.local");
-
-        mailer.Send(
-            user.Email,
-            "CampusBook: reservation cancelled",
-            "Your reservation #" + reservation.Id + " has been cancelled." +
-            (fee > 0 ? " A fee of EUR " + fee + " was charged." : ""));
+        notificationService.SendReservationCancelled(reservation, user, fee);
 
         new FileAuditLogger().Log(
             "CANCEL",
@@ -289,18 +219,7 @@ public class ReservationService(
     public Reservation Pay(int reservationID)
     {
         var reservation = repo.GetById(reservationID);
-
-        if (reservation.Paid)
-        {
-            throw new InvalidOperationException("Reservation is already paid");
-        }
-
-        if (reservation.Status is ReservationStatus.Cancelled
-            or ReservationStatus.Returned)
-        {
-            throw new InvalidOperationException(
-                "Cannot pay a reservation with status " + reservation.Status);
-        }
+        validator.ValidatePayment(reservation);
 
         var total = reservation.Price + reservation.Deposit;
 
@@ -315,53 +234,14 @@ public class ReservationService(
             return reservation;
         }
 
-        var gateway = new LegacyPayGateway();
-
-        var cents = ((int)(total * 100))
-            .ToString(CultureInfo.InvariantCulture);
-
-        int code;
-
-        try
-        {
-            code = gateway.Charge(
-                AppConfig.Instance.MerchantId,
-                cents,
-                "R" + reservation.Id);
-        }
-        catch (TimeoutException)
-        {
-            throw new InvalidOperationException(
-                "Payment provider did not answer, try again");
-        }
-
-        switch (code)
-        {
-            case LegacyPayGateway.OK:
-                reservation.Paid = true;
-                reservation.PaymentRef = gateway.LastTransactionId;
-                break;
-            case LegacyPayGateway.DECLINED:
-                throw new InvalidOperationException("Payment declined");
-            case LegacyPayGateway.BAD_AMOUNT:
-                throw new ArgumentException("Invalid amount");
-            default:
-                throw new InvalidOperationException(
-                    "Payment failed: " + gateway.LastError);
-        }
+        reservation.PaymentRef = paymentService.Charge(reservation.Id, total);
+        reservation.Paid = true;
 
         repo.Update(reservation);
         repo.SaveChanges();
 
         var user = repo.GetUser(reservation.UserId);
-
-        var mailer = new SmtpMailer("smtp.campus.local");
-
-        mailer.Send(
-            user.Email,
-            "CampusBook: payment received",
-            "We received EUR " + total + " for reservation #" +
-            reservation.Id + ". Reference: " + reservation.PaymentRef);
+        notificationService.SendPaymentReceived(reservation, user, total);
 
         new FileAuditLogger().Log(
             "PAY", reservation.Id, user.Id, reservation.PaymentRef);

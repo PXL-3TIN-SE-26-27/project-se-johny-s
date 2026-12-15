@@ -150,9 +150,10 @@ public class ReservationTests
         var service = new ReservationService(
             repository,
             calculator,
-            new ReservationCreationValidator(repository),
+            new ReservationValidator(repository),
             new ReservationPricingService(calculator),
-            new ReservationNotificationService());
+            new ReservationNotificationService(),
+            new ReservationPaymentService());
         service.Cancel(reservation.Id);
 
         Assert.Equal(ReservationStatus.Cancelled, db.Reservations.Find(reservation.Id).Status);
