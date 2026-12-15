@@ -15,9 +15,13 @@ public class ReservationService(
     IMailer mailer,
     IAuditLogger auditLogger,
     IPaymentGateway paymentGateway,
-    IOptions<ReservationOptions> options)
+    IOptions<ReservationOptions> options,
+    TimeProvider timeProvider)
 {
     private readonly ReservationOptions _options = options.Value;
+
+    // Reservation times are stored as local time, so compare against the local clock.
+    private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
     public List<ResourceAvailabilityDto> GetAvailability(DateTime date)
     {
@@ -46,7 +50,7 @@ public class ReservationService(
         if (req.End <= req.Start)
             throw new ArgumentException("End must be after start");
 
-        if (req.Start < DateTime.Now.AddMinutes(-5))
+        if (req.Start < Now.AddMinutes(-5))
             throw new ArgumentException("Start is in the past");
 
         if ((req.End - req.Start).TotalHours > _options.MaxHours)
@@ -97,7 +101,7 @@ public class ReservationService(
 
         reservation.UserId = user.Id;
         reservation.Status = ReservationStatus.Pending;
-        reservation.CreatedAt = DateTime.Now;
+        reservation.CreatedAt = Now;
 
         resource.Reserve(reservation);
 
@@ -197,13 +201,13 @@ public class ReservationService(
                 "Cannot check out a reservation with status " + reservation.Status);
         }
 
-        if (DateTime.Now < reservation.Start.AddMinutes(-30))
+        if (Now < reservation.Start.AddMinutes(-30))
         {
             throw new InvalidOperationException(
                 "Too early, check out is possible 30 minutes before start");
         }
 
-        if (DateTime.Now > reservation.End)
+        if (Now > reservation.End)
         {
             throw new InvalidOperationException("Reservation period is over");
         }
@@ -214,7 +218,7 @@ public class ReservationService(
         }
 
         reservation.Status = ReservationStatus.CheckedOut;
-        reservation.CheckedOutAt = DateTime.Now;
+        reservation.CheckedOutAt = Now;
 
         repo.Update(reservation);
         repo.SaveChanges();
@@ -246,7 +250,7 @@ public class ReservationService(
         }
 
         reservation.Status = ReservationStatus.Returned;
-        reservation.ReturnedAt = DateTime.Now;
+        reservation.ReturnedAt = Now;
 
         var allowedReturnTime = reservation.ExtendedReturn
             ? reservation.End.AddHours(12)
@@ -327,7 +331,7 @@ public class ReservationService(
         }
 
         reservation.Status = ReservationStatus.Cancelled;
-        reservation.CancelledAt = DateTime.Now;
+        reservation.CancelledAt = Now;
 
         if (fee > 0)
         {
@@ -432,14 +436,14 @@ public class ReservationService(
 
     public List<ReservationDto> GetOverdue()
     {
-        return repo.GetOverdue(DateTime.Now)
+        return repo.GetOverdue(Now)
             .Select(r => ToDto(r, r.Resource))
             .ToList();
     }
 
     public int SendReminders()
     {
-        var tomorrow = DateTime.Today.AddDays(1);
+        var tomorrow = Now.Date.AddDays(1);
 
         var reservations = repo.GetByDateRange(tomorrow, tomorrow.AddDays(1))
             .Where(r =>

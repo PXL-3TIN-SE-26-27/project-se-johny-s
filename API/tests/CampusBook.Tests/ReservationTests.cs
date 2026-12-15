@@ -5,6 +5,7 @@ using CampusBook.Api.Options;
 using CampusBook.Api.Services;
 using CampusBook.Api.Services.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace CampusBook.Tests;
@@ -17,6 +18,7 @@ public class ReservationTests
     private readonly Mock<IAuditLogger> _auditLogger = new();
     private readonly Mock<IPaymentGateway> _paymentGateway = new();
     private ReservationOptions _reservationOptions = new();
+    private readonly FakeTimeProvider _clock = TestClock.At(TestClock.DefaultNow);
 
     private static Mock<IReservationRepository> RepoWith(User user, Resource resource, List<Reservation> existing = null)
     {
@@ -32,11 +34,12 @@ public class ReservationTests
     {
         return new ReservationService(
             repo.Object,
-            TestPricing.CreateCalculator(),
+            TestPricing.CreateCalculator(timeProvider: _clock),
             _mailer.Object,
             _auditLogger.Object,
             _paymentGateway.Object,
-            Options.Create(_reservationOptions));
+            Options.Create(_reservationOptions),
+            _clock);
     }
 
     private static Mock<IReservationRepository> RepoWithReservation(Reservation reservation, User user)
@@ -59,7 +62,7 @@ public class ReservationTests
             Status = ReservationStatus.Pending,
             Price = price,
             Deposit = deposit,
-            CreatedAt = DateTime.Now
+            CreatedAt = TestClock.DefaultNow
         };
     }
 
@@ -97,6 +100,77 @@ public class ReservationTests
 
         Assert.Equal("Reservation too long, max 2 hours", ex.Message);
         repo.Verify(r => r.Add(It.IsAny<Reservation>()), Times.Never);
+    }
+
+    private static Reservation ReservationWithStatus(ReservationStatus status)
+    {
+        return new Reservation
+        {
+            Id = 1,
+            UserId = 1,
+            ResourceId = 3,
+            Resource = new Resource { Id = 3, Name = "Laptop L-01", Type = ResourceTypes.Laptop, HourlyRate = 4m, DayRate = 25m },
+            Start = Tuesday10h,
+            End = Tuesday10h.AddHours(2),
+            Status = status,
+            Price = 8m,
+            Paid = true,
+            CreatedAt = TestClock.DefaultNow
+        };
+    }
+
+    [Fact]
+    public void CheckOut_MoreThan30MinutesBeforeStart_Throws()
+    {
+        var reservation = ReservationWithStatus(ReservationStatus.Confirmed);
+        var repo = RepoWithReservation(reservation, Lotte());
+        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddMinutes(-31), TimeSpan.Zero));
+
+        Assert.Throws<InvalidOperationException>(() => CreateService(repo).CheckOut(reservation.Id));
+
+        Assert.Equal(ReservationStatus.Confirmed, reservation.Status);
+    }
+
+    [Fact]
+    public void CheckOut_Within30MinutesBeforeStart_StoresCheckoutTime()
+    {
+        var reservation = ReservationWithStatus(ReservationStatus.Confirmed);
+        var repo = RepoWithReservation(reservation, Lotte());
+        var now = Tuesday10h.AddMinutes(-20);
+        _clock.SetUtcNow(new DateTimeOffset(now, TimeSpan.Zero));
+
+        CreateService(repo).CheckOut(reservation.Id);
+
+        Assert.Equal(ReservationStatus.CheckedOut, reservation.Status);
+        Assert.Equal(now, reservation.CheckedOutAt);
+    }
+
+    [Fact]
+    public void Return_Late_AddsFivePerStartedHourAfterGracePeriod()
+    {
+        var reservation = ReservationWithStatus(ReservationStatus.CheckedOut);
+        var repo = RepoWithReservation(reservation, Lotte());
+        // End is 12:00, grace period until 12:15, returned at 14:00 -> 1h45 late -> 2 started hours.
+        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddHours(4), TimeSpan.Zero));
+
+        CreateService(repo).Return(reservation.Id);
+
+        Assert.Equal(ReservationStatus.Returned, reservation.Status);
+        Assert.Equal(18m, reservation.Price);
+        Assert.Contains("[late 2h]", reservation.Notes);
+    }
+
+    [Fact]
+    public void Return_WithinGracePeriod_AddsNoFee()
+    {
+        var reservation = ReservationWithStatus(ReservationStatus.CheckedOut);
+        var repo = RepoWithReservation(reservation, Lotte());
+        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddHours(2).AddMinutes(10), TimeSpan.Zero));
+
+        CreateService(repo).Return(reservation.Id);
+
+        Assert.Equal(8m, reservation.Price);
+        Assert.Null(reservation.Notes);
     }
 
     [Fact]

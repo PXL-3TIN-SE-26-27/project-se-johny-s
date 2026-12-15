@@ -6,12 +6,15 @@ namespace CampusBook.Api.Controllers;
 
 [ApiController]
 [Route("api/resources")]
-public class ResourcesController(ReservationService reservationService, ResourceService resourceService) : ControllerBase
+public class ResourcesController(
+    ReservationService reservationService,
+    ResourceService resourceService,
+    TimeProvider timeProvider) : ControllerBase
 {
     [HttpGet]
     public IActionResult GetAvailability([FromQuery] DateTime? date)
     {
-        return Ok(reservationService.GetAvailability(date ?? DateTime.Today));
+        return Ok(reservationService.GetAvailability(date ?? timeProvider.GetLocalNow().Date));
     }
 
     [HttpGet("{id}")]
