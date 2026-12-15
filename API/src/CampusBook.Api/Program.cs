@@ -27,6 +27,9 @@ builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
+// Clock. Inject TimeProvider instead of calling DateTime.Now, so tests can control the time.
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Database
 builder.Services.AddDbContext<CampusDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Campus") ?? "Data Source=campusbook.db"));

@@ -36,6 +36,15 @@ Kopieer voor elk nieuw item het blok "Template" hieronder.
 ## Manuel Bormans
 
 - **Tool:** claude opus 5.5
+- **Context:** Tijdsafhankelijke regels (annuleringskost, inchecken, te laat terugbrengen, campagne) lazen rechtstreeks `DateTime.Now` en waren daardoor niet te testen.
+- **Vraag:** 'lets add timeprovider to DI'
+- **Voorstel:** De ingebouwde `TimeProvider` injecteren in plaats van `DateTime.Now`, met `FakeTimeProvider` in de tests. Claude stelde voor `ReservationService` over te slaan omdat een teamgenoot daaraan werkt.
+- **Beslissing:** deels overgenomen
+- **Waarom:** `TimeProvider` is de standaard in .NET, dus geen eigen klok-interface nodig. `ReservationService` heb ik er toch bij genomen: de meeste tijdsregels zitten daar, en de wijziging is klein (een constructorparameter en `DateTime.Now` → `Now`). Er zijn nu tests voor de annuleringskost, inchecken en te laat terugbrengen.
+- **Herformulering:** /
+- **Link:** branch `refactor/time-provider`, ADR 010
+
+- **Tool:** claude opus 5.5
 - **Context:** De bedrijfsparameters werden gelezen via `AppConfig.Instance`, een statische singleton die overal rechtstreeks gebruikt werd en fouten in het configbestand stil negeerde.
 - **Vraag:** 'replace AppConfig with the options pattern'
 - **Voorstel:** `AppConfig` vervangen door het options pattern (`IOptions<T>`) met een klasse per onderwerp (`Mail`, `Audit`, `Payment`, `Pricing`, `Reservations`), `campus.config.json` opdelen in secties, validatie bij het opstarten en overrides via omgevingsvariabelen. De prijstests krijgen hun eigen options in plaats van de gedeelde `lock` en `ResetCampaignConfig()`.

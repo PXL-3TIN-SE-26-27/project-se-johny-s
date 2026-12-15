@@ -7,8 +7,11 @@ namespace CampusBook.Tests;
 
 internal static class TestPricing
 {
-    /// <summary>Calculator with all strategies; uses the default <see cref="PricingOptions"/> (no campaign) unless given.</summary>
-    public static PriceCalculator CreateCalculator(PricingOptions options = null)
+    /// <summary>
+    /// Calculator with all strategies. Uses the default <see cref="PricingOptions"/> (no campaign)
+    /// and a clock at <see cref="TestClock.DefaultNow"/> unless given.
+    /// </summary>
+    public static PriceCalculator CreateCalculator(PricingOptions options = null, TimeProvider timeProvider = null)
     {
         return new PriceCalculator(
             new IResourcePricingStrategy[]
@@ -18,6 +21,7 @@ internal static class TestPricing
                 new CameraPricingStrategy(),
                 new PrinterPricingStrategy()
             },
-            Options.Create(options ?? new PricingOptions()));
+            Options.Create(options ?? new PricingOptions()),
+            timeProvider ?? TestClock.At(TestClock.DefaultNow));
     }
 }
