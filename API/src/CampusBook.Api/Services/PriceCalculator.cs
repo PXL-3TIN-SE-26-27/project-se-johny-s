@@ -1,13 +1,16 @@
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Options;
 using CampusBook.Api.Services.Pricing;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services;
 
-public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
+public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies, IOptions<PricingOptions> options)
 {
     private readonly Dictionary<ResourceTypes, IResourcePricingStrategy> _strategies =
         strategies.ToDictionary(strategy => strategy.Type);
+
+    private readonly PricingOptions _options = options.Value;
 
     public decimal Calculate(
         Resource resource,
@@ -65,7 +68,7 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
 
         if (isWeekend)
         {
-            price += price * AppConfig.Instance.WeekendSurcharge;
+            price += price * _options.WeekendSurcharge;
         }
 
         return price;
@@ -151,12 +154,10 @@ public class PriceCalculator(IEnumerable<IResourcePricingStrategy> strategies)
 
     private decimal ApplyCampaignDiscount(decimal price)
     {
-        var config = AppConfig.Instance;
-
-        if (config.CurrentCampaignDiscount > 0 &&
-            DateTime.Now < config.CampaignEndsAt)
+        if (_options.CampaignDiscount > 0 &&
+            DateTime.Now < _options.CampaignEndsAt)
         {
-            price -= price * config.CurrentCampaignDiscount;
+            price -= price * _options.CampaignDiscount;
         }
 
         return price;

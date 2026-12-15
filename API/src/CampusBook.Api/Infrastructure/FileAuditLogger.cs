@@ -1,15 +1,19 @@
+using CampusBook.Api.Options;
 using CampusBook.Api.Services.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Infrastructure;
 
-public class FileAuditLogger : IAuditLogger
+public class FileAuditLogger(IOptions<AuditOptions> options) : IAuditLogger
 {
+    private readonly string _logPath = options.Value.LogPath;
+
     public void Log(string action, int reservationId, int userId, string extra = "")
     {
         var line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "|" + action + "|" + reservationId + "|" + userId + "|" + extra;
         try
         {
-            File.AppendAllText(AppConfig.Instance.AuditLogPath, line + Environment.NewLine);
+            File.AppendAllText(_logPath, line + Environment.NewLine);
         }
         catch
         {

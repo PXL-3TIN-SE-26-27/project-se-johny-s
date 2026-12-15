@@ -1,12 +1,26 @@
 using CampusBook.Api.Data;
 using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Middleware;
+using CampusBook.Api.Options;
 using CampusBook.Api.Services;
 using CampusBook.Api.Services.Abstractions;
 using CampusBook.Api.Services.Pricing;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Business settings live in campus.config.json. Environment variables and command-line
+// arguments are added again afterwards so they still win (e.g. Payment__MerchantId=...).
+builder.Configuration
+    .AddJsonFile("campus.config.json", optional: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
+
+AddValidatedOptions<MailOptions>(MailOptions.SectionName);
+AddValidatedOptions<AuditOptions>(AuditOptions.SectionName);
+AddValidatedOptions<PaymentOptions>(PaymentOptions.SectionName);
+AddValidatedOptions<PricingOptions>(PricingOptions.SectionName);
+AddValidatedOptions<ReservationOptions>(ReservationOptions.SectionName);
 
 // HTTP pipeline services
 builder.Services.AddControllers();
@@ -19,9 +33,9 @@ builder.Services.AddDbContext<CampusDbContext>(options =>
 builder.Services.AddScoped<IReservationRepository, ReservationRepository>();
 
 // External systems (mail, audit log, payment provider)
-builder.Services.AddSingleton<IMailer>(_ => new SmtpMailer("smtp.campus.local"));
+builder.Services.AddSingleton<IMailer, SmtpMailer>();
 builder.Services.AddSingleton<IAuditLogger, FileAuditLogger>();
-builder.Services.AddSingleton<IPaymentGateway>(_ => new LegacyPayGatewayWrapper(AppConfig.Instance.MerchantId));
+builder.Services.AddSingleton<IPaymentGateway, LegacyPayGatewayWrapper>();
 
 builder.Services.AddSingleton<IResourcePricingStrategy, RoomPricingStrategy>();
 builder.Services.AddSingleton<IResourcePricingStrategy, LaptopPricingStrategy>();
@@ -52,3 +66,13 @@ app.MapControllers();
 app.MapGet("/", () => "CampusBook API");
 
 app.Run();
+
+// Binds a section of the configuration to T and fails at startup when a value is invalid,
+// instead of at the first request that happens to use it.
+void AddValidatedOptions<T>(string sectionName) where T : class
+{
+    builder.Services.AddOptions<T>()
+        .Bind(builder.Configuration.GetSection(sectionName))
+        .ValidateDataAnnotations()
+        .ValidateOnStart();
+}

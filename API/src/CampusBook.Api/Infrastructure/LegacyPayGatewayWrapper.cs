@@ -1,5 +1,7 @@
 using System.Globalization;
+using CampusBook.Api.Options;
 using CampusBook.Api.Services.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Infrastructure;
 
@@ -7,9 +9,9 @@ namespace CampusBook.Api.Infrastructure;
 /// Adapter around the vendor-supplied <see cref="LegacyPayGateway"/>, which we may not modify.
 /// Hides its integer result codes, LastError state, string amounts in cents and timeout exception.
 /// </summary>
-public class LegacyPayGatewayWrapper(string merchantId) : IPaymentGateway
+public class LegacyPayGatewayWrapper(IOptions<PaymentOptions> options) : IPaymentGateway
 {
-    private readonly string _merchantId = merchantId;
+    private readonly string _merchantId = options.Value.MerchantId;
 
     public PaymentResult Charge(decimal amount, string reference)
     {
