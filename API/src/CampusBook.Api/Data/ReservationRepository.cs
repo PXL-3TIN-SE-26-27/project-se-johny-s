@@ -104,13 +104,8 @@ public class ReservationRepository(CampusDbContext db) : IReservationRepository
 
     public Resource GetResource(int id)
     {
-        return FindResource(id)
+        return db.Resources.Find(id)
             ?? throw new KeyNotFoundException("Resource " + id + " not found");
-    }
-
-    public Resource FindResource(int id)
-    {
-        return db.Resources.Find(id);
     }
 
     public List<Resource> GetAllResources()

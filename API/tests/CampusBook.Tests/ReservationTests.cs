@@ -144,7 +144,6 @@ public class ReservationTests
         Assert.Equal(
             "Resource 42 not found",
             Assert.Throws<KeyNotFoundException>(() => repository.GetResource(42)).Message);
-        Assert.Null(repository.FindResource(42));
     }
 
     [Fact]

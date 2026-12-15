@@ -21,6 +21,5 @@ public interface IReservationRepository
     void SaveChanges();
     User GetUser(int id);
     Resource GetResource(int id);
-    Resource FindResource(int id);
     List<Resource> GetAllResources();
 }
