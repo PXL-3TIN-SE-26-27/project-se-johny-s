@@ -5,6 +5,7 @@ using CampusBook.Api.Options;
 using CampusBook.Api.Services;
 using CampusBook.Api.Services.Abstractions;
 using CampusBook.Api.Services.Pricing;
+using CampusBook.Api.Services.Reservations;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -46,7 +47,13 @@ builder.Services.AddSingleton<IResourcePricingStrategy, CameraPricingStrategy>()
 builder.Services.AddSingleton<IResourcePricingStrategy, PrinterPricingStrategy>();
 // Application services
 builder.Services.AddSingleton<PriceCalculator>();
-builder.Services.AddScoped<ReservationService>();
+builder.Services.AddScoped<ReservationBookingService>();
+builder.Services.AddScoped<ReservationLifecycleService>();
+builder.Services.AddScoped<ReservationQueryService>();
+builder.Services.AddScoped<ReservationValidator>();
+builder.Services.AddScoped<ReservationPricingService>();
+builder.Services.AddScoped<ReservationNotificationService>();
+builder.Services.AddScoped<ReservationPaymentService>();
 builder.Services.AddScoped<ResourceService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<StatsService>();

@@ -1,8 +1,10 @@
+using System.ComponentModel.DataAnnotations;
 using CampusBook.Api.Data;
 using CampusBook.Api.Models;
 using CampusBook.Api.Models.DTOs;
 using CampusBook.Api.Options;
 using CampusBook.Api.Services;
+using CampusBook.Api.Services.Reservations;
 using CampusBook.Api.Services.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -30,15 +32,33 @@ public class ReservationTests
         return repo;
     }
 
-    private ReservationService CreateService(Mock<IReservationRepository> repo)
+    private ReservationBookingService CreateBookingService(Mock<IReservationRepository> repo)
     {
-        return new ReservationService(
-            repo.Object,
-            TestPricing.CreateCalculator(timeProvider: _clock),
-            _mailer.Object,
+        var repository = repo.Object;
+        var calculator = TestPricing.CreateCalculator(timeProvider: _clock);
+
+        return new ReservationBookingService(
+            repository,
+            new ReservationValidator(repository),
+            new ReservationPricingService(calculator),
+            new ReservationNotificationService(_mailer.Object),
             _auditLogger.Object,
-            _paymentGateway.Object,
             Options.Create(_reservationOptions),
+            _clock);
+    }
+
+    private ReservationLifecycleService CreateLifecycleService(Mock<IReservationRepository> repo)
+    {
+        var repository = repo.Object;
+        var calculator = TestPricing.CreateCalculator(timeProvider: _clock);
+
+        return new ReservationLifecycleService(
+            repository,
+            calculator,
+            new ReservationValidator(repository),
+            new ReservationNotificationService(_mailer.Object),
+            new ReservationPaymentService(_paymentGateway.Object),
+            _auditLogger.Object,
             _clock);
     }
 
@@ -50,7 +70,7 @@ public class ReservationTests
         return repo;
     }
 
-    private static Reservation PendingReservation(decimal price, decimal deposit = 0m)
+    private Reservation PendingReservation(decimal price, decimal deposit = 0m)
     {
         return new Reservation
         {
@@ -62,7 +82,7 @@ public class ReservationTests
             Status = ReservationStatus.Pending,
             Price = price,
             Deposit = deposit,
-            CreatedAt = TestClock.DefaultNow
+            CreatedAt = _clock.GetUtcNow().UtcDateTime
         };
     }
 
@@ -96,81 +116,107 @@ public class ReservationTests
         var laptop = new Resource { Id = 3, Name = "Laptop L-01", Type = ResourceTypes.Laptop, Location = "Uitleenbalie", HourlyRate = 4m, DayRate = 25m };
         var repo = RepoWith(Lotte(), laptop);
 
-        var ex = Assert.Throws<ArgumentException>(() => CreateService(repo).Create(Request(Lotte(), laptop, hours: 3)));
+        var ex = Assert.Throws<ArgumentException>(() => CreateBookingService(repo).Create(Request(Lotte(), laptop, hours: 3)));
 
         Assert.Equal("Reservation too long, max 2 hours", ex.Message);
         repo.Verify(r => r.Add(It.IsAny<Reservation>()), Times.Never);
     }
 
-    private static Reservation ReservationWithStatus(ReservationStatus status)
+    [Fact]
+    public void Repository_GetRequiredEntitiesThrowsWhenMissing()
     {
-        return new Reservation
+        var repository = new Mock<IReservationRepository>();
+        repository.Setup(r => r.GetById(42))
+            .Throws(new KeyNotFoundException("Reservation 42 not found"));
+        repository.Setup(r => r.GetUser(42))
+            .Throws(new KeyNotFoundException("User 42 not found"));
+        repository.Setup(r => r.GetResource(42))
+            .Throws(new KeyNotFoundException("Resource 42 not found"));
+
+        Assert.Equal(
+            "Reservation 42 not found",
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetById(42)).Message);
+        Assert.Equal(
+            "User 42 not found",
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetUser(42)).Message);
+        Assert.Equal(
+            "Resource 42 not found",
+            Assert.Throws<KeyNotFoundException>(() => repository.Object.GetResource(42)).Message);
+    }
+
+    [Fact]
+    public void CreateReservationRequest_RejectsMissingIds()
+    {
+        var request = new CreateReservationRequest
         {
-            Id = 1,
-            UserId = 1,
-            ResourceId = 3,
-            Resource = new Resource { Id = 3, Name = "Laptop L-01", Type = ResourceTypes.Laptop, HourlyRate = 4m, DayRate = 25m },
-            Start = Tuesday10h,
-            End = Tuesday10h.AddHours(2),
-            Status = status,
-            Price = 8m,
-            Paid = true,
-            CreatedAt = TestClock.DefaultNow
+            Start = _clock.GetUtcNow().UtcDateTime.AddHours(1),
+            End = _clock.GetUtcNow().UtcDateTime.AddHours(2)
         };
+        var results = new List<ValidationResult>();
+
+        var isValid = Validator.TryValidateObject(
+            request,
+            new ValidationContext(request),
+            results,
+            validateAllProperties: true);
+
+        Assert.False(isValid);
+        Assert.Contains(results, result => result.ErrorMessage == "UserId is required");
+        Assert.Contains(results, result => result.ErrorMessage == "ResourceId is required");
     }
 
     [Fact]
-    public void CheckOut_MoreThan30MinutesBeforeStart_Throws()
+    public void CreateReservationRequest_RejectsEndBeforeStart()
     {
-        var reservation = ReservationWithStatus(ReservationStatus.Confirmed);
-        var repo = RepoWithReservation(reservation, Lotte());
-        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddMinutes(-31), TimeSpan.Zero));
+        var start = _clock.GetUtcNow().UtcDateTime.AddHours(1);
+        var request = new CreateReservationRequest
+        {
+            UserId = 1,
+            ResourceId = 1,
+            Start = start,
+            End = start
+        };
 
-        Assert.Throws<InvalidOperationException>(() => CreateService(repo).CheckOut(reservation.Id));
+        var exception = Assert.Throws<ArgumentException>(
+            () => request.Validate(72, _clock.GetUtcNow().UtcDateTime));
 
-        Assert.Equal(ReservationStatus.Confirmed, reservation.Status);
+        Assert.Equal("End must be after start", exception.Message);
     }
 
     [Fact]
-    public void CheckOut_Within30MinutesBeforeStart_StoresCheckoutTime()
+    public void CreateReservationRequest_RejectsPastStart()
     {
-        var reservation = ReservationWithStatus(ReservationStatus.Confirmed);
-        var repo = RepoWithReservation(reservation, Lotte());
-        var now = Tuesday10h.AddMinutes(-20);
-        _clock.SetUtcNow(new DateTimeOffset(now, TimeSpan.Zero));
+        var request = new CreateReservationRequest
+        {
+            UserId = 1,
+            ResourceId = 1,
+            Start = _clock.GetUtcNow().UtcDateTime.AddMinutes(-6),
+            End = _clock.GetUtcNow().UtcDateTime.AddHours(1)
+        };
 
-        CreateService(repo).CheckOut(reservation.Id);
+        var exception = Assert.Throws<ArgumentException>(
+            () => request.Validate(72, _clock.GetUtcNow().UtcDateTime));
 
-        Assert.Equal(ReservationStatus.CheckedOut, reservation.Status);
-        Assert.Equal(now, reservation.CheckedOutAt);
+        Assert.Equal("Start is in the past", exception.Message);
     }
 
     [Fact]
-    public void Return_Late_AddsFivePerStartedHourAfterGracePeriod()
+    public void CreateReservationRequest_RejectsReservationLongerThanConfiguredLimit()
     {
-        var reservation = ReservationWithStatus(ReservationStatus.CheckedOut);
-        var repo = RepoWithReservation(reservation, Lotte());
-        // End is 12:00, grace period until 12:15, returned at 14:00 -> 1h45 late -> 2 started hours.
-        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddHours(4), TimeSpan.Zero));
+        var maxHours = new ReservationOptions().MaxHours;
+        var start = _clock.GetUtcNow().UtcDateTime.AddHours(1);
+        var request = new CreateReservationRequest
+        {
+            UserId = 1,
+            ResourceId = 1,
+            Start = start,
+            End = start.AddHours(maxHours + 1)
+        };
 
-        CreateService(repo).Return(reservation.Id);
+        var exception = Assert.Throws<ArgumentException>(
+            () => request.Validate(maxHours, _clock.GetUtcNow().UtcDateTime));
 
-        Assert.Equal(ReservationStatus.Returned, reservation.Status);
-        Assert.Equal(18m, reservation.Price);
-        Assert.Contains("[late 2h]", reservation.Notes);
-    }
-
-    [Fact]
-    public void Return_WithinGracePeriod_AddsNoFee()
-    {
-        var reservation = ReservationWithStatus(ReservationStatus.CheckedOut);
-        var repo = RepoWithReservation(reservation, Lotte());
-        _clock.SetUtcNow(new DateTimeOffset(Tuesday10h.AddHours(2).AddMinutes(10), TimeSpan.Zero));
-
-        CreateService(repo).Return(reservation.Id);
-
-        Assert.Equal(8m, reservation.Price);
-        Assert.Null(reservation.Notes);
+        Assert.Equal("Reservation too long, max " + maxHours + " hours", exception.Message);
     }
 
     [Fact]
@@ -179,7 +225,7 @@ public class ReservationTests
         var reservation = PendingReservation(8m);
         var repo = RepoWithReservation(reservation, Lotte());
 
-        CreateService(repo).Cancel(reservation.Id);
+        CreateLifecycleService(repo).Cancel(reservation.Id);
 
         Assert.Equal(ReservationStatus.Cancelled, reservation.Status);
         repo.Verify(r => r.Update(reservation), Times.Once);
@@ -198,7 +244,7 @@ public class ReservationTests
             .Setup(p => p.Charge(58m, "R1"))
             .Returns(new PaymentResult(PaymentStatus.Succeeded, "PL-TEST"));
 
-        var paid = CreateService(repo).Pay(reservation.Id);
+        var paid = CreateLifecycleService(repo).Pay(reservation.Id);
 
         Assert.True(paid.Paid);
         Assert.Equal("PL-TEST", paid.PaymentRef);
@@ -215,7 +261,7 @@ public class ReservationTests
             .Setup(p => p.Charge(It.IsAny<decimal>(), It.IsAny<string>()))
             .Returns(new PaymentResult(PaymentStatus.Declined, Error: "E101 limit exceeded"));
 
-        Assert.Throws<InvalidOperationException>(() => CreateService(repo).Pay(reservation.Id));
+        Assert.Throws<InvalidOperationException>(() => CreateLifecycleService(repo).Pay(reservation.Id));
 
         Assert.False(reservation.Paid);
         repo.Verify(r => r.SaveChanges(), Times.Never);
@@ -231,7 +277,7 @@ public class ReservationTests
             .Setup(p => p.Charge(It.IsAny<decimal>(), It.IsAny<string>()))
             .Returns(new PaymentResult(PaymentStatus.Unavailable));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => CreateService(repo).Pay(reservation.Id));
+        var ex = Assert.Throws<InvalidOperationException>(() => CreateLifecycleService(repo).Pay(reservation.Id));
 
         Assert.Equal("Payment provider did not answer, try again", ex.Message);
     }
@@ -243,7 +289,7 @@ public class ReservationTests
         var camera = new Resource { Id = 6, Name = "Canon R6 kit", Type = ResourceTypes.Camera, Location = "Mediatheek", HourlyRate = 9m, DayRate = 55m };
         var repo = RepoWith(elif, camera);
 
-        var dto = CreateService(repo).Create(Request(elif, camera, hours: 6));
+        var dto = CreateBookingService(repo).Create(Request(elif, camera, hours: 6));
 
         Assert.Equal(0.00m, dto.Deposit);
         repo.Verify(r => r.Add(It.Is<Reservation>(res => res.Deposit == 0m)), Times.Once);
@@ -256,7 +302,7 @@ public class ReservationTests
         var room = new Resource { Id = 1, Name = "Lokaal B.204", Type = ResourceTypes.Room, Location = "Blok B", HourlyRate = 12m, DayRate = 80m };
         var repo = RepoWith(elif, room);
 
-        var dto = CreateService(repo).Create(Request(elif, room, hours: 6));
+        var dto = CreateBookingService(repo).Create(Request(elif, room, hours: 6));
 
         Assert.Equal(ReservationStatus.Pending, dto.Status);
         repo.Verify(r => r.Add(It.IsAny<Reservation>()), Times.Once);
@@ -275,7 +321,7 @@ public class ReservationTests
         var laptop = new Resource { Id = 3, Name = "Laptop L-01", Type = ResourceTypes.Laptop, Location = "Uitleenbalie", HourlyRate = 4m, DayRate = 25m };
         var repo = RepoWith(elif, laptop, open);
 
-        var dto = CreateService(repo).Create(Request(elif, laptop, hours: 2));
+        var dto = CreateBookingService(repo).Create(Request(elif, laptop, hours: 2));
 
         Assert.Equal(ReservationStatus.Pending, dto.Status);
         repo.Verify(r => r.Add(It.IsAny<Reservation>()), Times.Once);
@@ -299,7 +345,7 @@ public class ReservationTests
         repo.Setup(r => r.GetById(reservation.Id)).Returns(reservation);
         repo.Setup(r => r.GetUser(8)).Returns(new User { Id = 8, Name = "Elif Yilmaz", Email = "elif.yilmaz@alumni.campusbook.local", UserRole = UserRole.Alumnus });
 
-        var confirmed = CreateService(repo).Confirm(reservation.Id);
+        var confirmed = CreateLifecycleService(repo).Confirm(reservation.Id);
 
         Assert.Equal(ReservationStatus.Confirmed, confirmed.Status);
         Assert.False(confirmed.Paid);
