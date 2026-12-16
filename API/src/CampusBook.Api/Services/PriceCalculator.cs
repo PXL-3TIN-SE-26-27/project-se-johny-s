@@ -1,10 +1,22 @@
-using CampusBook.Api.Infrastructure;
 using CampusBook.Api.Models;
+using CampusBook.Api.Options;
+using CampusBook.Api.Services.Pricing;
+using Microsoft.Extensions.Options;
 
 namespace CampusBook.Api.Services;
 
-public class PriceCalculator
+public class PriceCalculator(
+    IEnumerable<IResourcePricingStrategy> strategies,
+    IOptions<PricingOptions> options,
+    TimeProvider timeProvider)
 {
+    private readonly Dictionary<ResourceTypes, IResourcePricingStrategy> _strategies =
+        strategies.ToDictionary(strategy => strategy.Type);
+
+    private readonly PricingOptions _options = options.Value;
+
+    // Reservation and campaign times are stored as local time, so compare against the local clock.
+    private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
     public decimal Calculate(
         Resource resource,
@@ -32,9 +44,10 @@ public class PriceCalculator
 
         decimal price = user.UserRole switch
         {
-            UserRole.Student => CalculateStudentPrice(resource, hours, days),
-            _ => user.UserRole == UserRole.Association                ? CalculateAssociationPrice(resource, start, hours, days)
-                : throw new InvalidOperationException($"Unknown role {user.UserRole}")
+            UserRole.Student => GetStrategy(resource.Type).StudentPrice(resource, hours, days),
+            UserRole.Alumnus => GetStrategy(resource.Type).AlumnusPrice(resource, hours, days),
+            UserRole.Association => GetStrategy(resource.Type).AssociationPrice(resource, start, hours, days),
+            _ => throw new InvalidOperationException($"Unknown role {user.UserRole}")
         };
 
         price = ApplyWeekendSurcharge(price, end);
@@ -47,60 +60,11 @@ public class PriceCalculator
         return Math.Round(price, 2);
     }
 
-    private decimal CalculateStudentPrice(Resource resource, decimal hours, decimal days)
+    private IResourcePricingStrategy GetStrategy(ResourceTypes type)
     {
-        return resource.Type switch
-        {
-            ResourceTypes.Laptop => CalculateHourlyOrDailyPrice(resource, hours, days, 24),
-            ResourceTypes.Camera => CalculateHourlyOrDailyPrice(resource, hours, days, 8),
-            ResourceTypes.Printer => hours * resource.HourlyRate + 2.50m,
-            ResourceTypes.Room => hours * resource.HourlyRate,
-            _ => throw new InvalidOperationException($"Unknown resource type {resource.Type}")
-        };
-    }
-
-    private decimal CalculateAssociationPrice(
-        Resource resource,
-        DateTime start,
-        decimal hours,
-        decimal days)
-    {
-        return resource.Type switch
-        {
-            ResourceTypes.Room => CalculateAssociationRoomPrice(resource, start, days),
-            ResourceTypes.Laptop or ResourceTypes.Camera => days * resource.DayRate,
-            ResourceTypes.Printer => hours * resource.HourlyRate + 2.50m,
-            _ => throw new InvalidOperationException($"Unknown resource type {resource.Type}")
-        };
-    }
-
-    private decimal CalculateHourlyOrDailyPrice(
-        Resource resource,
-        decimal hours,
-        decimal days,
-        decimal dailyRateThreshold)
-    {
-        decimal price = hours * resource.HourlyRate;
-
-        if (hours > dailyRateThreshold)
-        {
-            price = Math.Min(price, days * resource.DayRate);
-        }
-
-        return price;
-    }
-
-    private decimal CalculateAssociationRoomPrice(
-        Resource resource,
-        DateTime start,
-        decimal days)
-    {
-        decimal price = days * resource.DayRate;
-
-        bool isWeekday = start.DayOfWeek is not DayOfWeek.Saturday
-            and not DayOfWeek.Sunday;
-
-        return isWeekday ? price * 0.8m : price;
+        return _strategies.TryGetValue(type, out var strategy)
+            ? strategy
+            : throw new InvalidOperationException($"Unknown resource type {type}");
     }
 
     private decimal ApplyWeekendSurcharge(decimal price, DateTime end)
@@ -110,7 +74,7 @@ public class PriceCalculator
 
         if (isWeekend)
         {
-            price += price * AppConfig.Instance.WeekendSurcharge;
+            price += price * _options.WeekendSurcharge;
         }
 
         return price;
@@ -196,12 +160,10 @@ public class PriceCalculator
 
     private decimal ApplyCampaignDiscount(decimal price)
     {
-        var config = AppConfig.Instance;
-
-        if (config.CurrentCampaignDiscount > 0 &&
-            DateTime.Now < config.CampaignEndsAt)
+        if (_options.CampaignDiscount > 0 &&
+            Now < _options.CampaignEndsAt)
         {
-            price -= price * config.CurrentCampaignDiscount;
+            price -= price * _options.CampaignDiscount;
         }
 
         return price;
@@ -211,7 +173,7 @@ public class PriceCalculator
     public decimal CancellationFee(Reservation reservation)
     {
         if (reservation.Status == ReservationStatus.Confirmed &&
-            reservation.Start - DateTime.Now < TimeSpan.FromHours(24))
+            reservation.Start - Now < TimeSpan.FromHours(24))
         {
             return Math.Round(reservation.Price * 0.5m, 2);
         }

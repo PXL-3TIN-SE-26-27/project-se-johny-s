@@ -2,7 +2,7 @@ using CampusBook.Api.Data;
 
 namespace CampusBook.Api.Services;
 
-public class StatsService(IReservationRepository repo)
+public class StatsService(IReservationRepository repo, TimeProvider timeProvider)
 {
     private static readonly Dictionary<string, int> confirmations = new Dictionary<string, int>();
     private static decimal confirmedTotal = 0;
@@ -19,7 +19,7 @@ public class StatsService(IReservationRepository repo)
 
     public object GetDashboard()
     {
-        var now = DateTime.Now;
+        var now = timeProvider.GetLocalNow().DateTime;
         var monthStart = new DateTime(now.Year, now.Month, 1);
         var thisMonth = repo.GetByDateRange(monthStart, monthStart.AddMonths(1));
 
